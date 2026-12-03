@@ -30,7 +30,7 @@ export async function openConversationFor(a: Actor, contactId: string, departmen
   return tx(async (c) => {
     const ident = (await c.query(`SELECT id FROM contact_identities WHERE contact_id=$1 AND kind='phone' ORDER BY is_primary DESC, created_at LIMIT 1`, [contactId])).rows[0];
     if (!ident) throw new HttpError(400, 'contact has no phone number');
-    const ch = (await c.query(`SELECT id FROM channels WHERE workspace_id=$1 AND kind='sms' ORDER BY is_simulated DESC LIMIT 1`, [a.workspaceId])).rows[0];
+    const ch = (await c.query(`SELECT id FROM channels WHERE workspace_id=$1 AND kind='sms' ORDER BY (NOT is_simulated AND is_live_enabled) DESC, is_simulated DESC, address LIMIT 1`, [a.workspaceId])).rows[0];   // a real channel the owner has switched on wins; otherwise the demo channel (a real channel that is OFF is never picked)
     if (!ch) throw new HttpError(409, 'no SMS channel configured');
     const conv = (await c.query(
       `INSERT INTO conversations (workspace_id, contact_id, channel_id, contact_identity_id, department_id, responsibility) VALUES ($1,$2,$3,$4,$5,'waiting_on_staff')

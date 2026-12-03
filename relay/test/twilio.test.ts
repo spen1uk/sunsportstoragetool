@@ -168,6 +168,14 @@ describe('channels and the live gate', () => {
     await expect(setChannelLive(owner, ch.id, { enabled: true, allowlist: [ME], confirm: 'ENABLE LIVE TEXTING' })).resolves.toMatchObject({ live: true });
     expect(await n(`SELECT count(*) AS n FROM audit_events WHERE action='channel.live.enable'`)).toBe(1);
   });
+  it('new conversations use the demo channel until a real channel is switched on, then the real one', async () => {
+    const { createContact, openConversationFor } = await import('../src/domain/contacts.js');
+    const ch = await newChannel(); const c1 = await createContact(owner, { firstName: 'A', phone: '(414) 555-0123' });
+    const kind = async (conv: string) => (await pool.query('SELECT ch.provider FROM conversations c JOIN channels ch ON ch.id=c.channel_id WHERE c.id=$1', [conv])).rows[0].provider;
+    expect(await kind(await openConversationFor(owner, c1))).toBe('simulator');   // live is OFF: a real channel is never picked
+    await goLive(ch.id); const c2 = await createContact(owner, { firstName: 'B', phone: '(414) 555-0124' });
+    expect(await kind(await openConversationFor(owner, c2))).toBe('twilio');
+  });
   it('the demo channel can never be made live', async () => {
     const sim = (await pool.query(`SELECT id FROM channels WHERE is_simulated`)).rows[0].id; await expect(setChannelLive(owner, sim, { enabled: true, allowlist: [ME], confirm: 'ENABLE LIVE TEXTING' })).rejects.toThrow(/always simulated/);
   });

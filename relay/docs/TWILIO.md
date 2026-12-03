@@ -1,6 +1,6 @@
 # Twilio SMS in Relay
 
-**Status:** adapter built from Twilio's current official docs and unit-tested with a fake transport. One real text was sent **manually through Twilio's API** (not through Relay) from the test number to the owner's phone and reported *delivered*. **Relay's own adapter has not yet sent or received a real text.** The business number 262-269-0081 is not involved; nothing here touches Kenect or RingCentral.
+**Status:** adapter built from Twilio's current official docs and unit-tested with a fake transport. Two real texts have been delivered from the test number to the owner's phone: one sent manually through Twilio's API, and one **sent by Relay's own software** (channel created in Relay, live mode on for the owner's phone only, queued by the app, sent by the worker through this adapter, reported *delivered* by Twilio). **Relay has not yet received a real inbound text or delivery receipt** (needs a public https address). The business number 262-269-0081 is not involved; nothing here touches Kenect or RingCentral.
 
 ## What it does
 - **Send:** `POST /2010-04-01/Accounts/{AccountSid}/Messages.json`, form-encoded, HTTP Basic auth with an API key. Uses the channel's **Messaging Service** (so traffic rides the approved A2P 10DLC campaign) or `From`. Pictures go as `MediaUrl`. Asks for delivery receipts at `{PUBLIC_BASE_URL}/webhooks/sms/twilio` only when that is a public https address.
@@ -36,7 +36,7 @@
 | API key accepted; account active | ✅ read-only calls |
 | Real text delivered from the test number (manual API call) | ✅ delivered |
 | Adapter request/response handling, webhook verification, status handling, live gates | ✅ unit tests (43), including mutation checks |
-| Relay sending a real text through its own adapter | ❌ not yet |
+| Relay sending a real text through its own adapter | ✅ one text, 2026-12-03, accepted then reported delivered by Twilio (SM0ed9…); live mode then switched off |
 | Relay receiving a real inbound text / delivery receipt | ❌ needs a public https address |
 | Twilio's STOP confirmation behaviour on this account | ❌ not yet observed |
 | 262-269-0081 eligibility for Twilio hosting | ❌ unknown |
