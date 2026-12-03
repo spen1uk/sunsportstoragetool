@@ -15,12 +15,13 @@ import { config } from '../config.js';
 import { pool } from '../db/pool.js';
 import { pushEventsOnce } from '../domain/service-push.js';
 import { pruneServiceEvents } from '../domain/service-events.js';
+import { prunePresence } from '../domain/presence.js';
 
 /** All background job handlers. Shared by the worker process and tests. */
 export const handlers: Record<string, Handler> = {
   send_message: async (j) => handleSendMessageJob(j.payload.messageId),
   summarize_contact: async (j) => { await buildSummary(j.payload.contactId, { force: !!j.payload.force }); },
-  maintenance: async () => { try { await purgeExpiredMedia(); await pruneServiceEvents(); } finally { await scheduleMaintenance(); } },
+  maintenance: async () => { try { await purgeExpiredMedia(); await pruneServiceEvents(); await prunePresence(); } finally { await scheduleMaintenance(); } },
   recompute_matches: async (j) => { if (j.payload.contactId) await recomputeForContact(j.payload.contactId); else if (j.payload.all && j.workspace_id) await recomputeAll(j.workspace_id); },
   auto_respond: async (j) => { await handleAutoResponse(j.payload.conversationId, j.payload.messageId); },
   workflow_event: async (j) => { await handleWorkflowEvent(j.payload); },

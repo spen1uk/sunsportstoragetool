@@ -62,3 +62,12 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 .pickrow{display:flex;align-items:center;gap:8px}.pickrow .row{flex:1;min-width:0}.pick{width:20px;height:20px;flex:none;margin-left:12px}
+
+.skip{position:absolute;left:8px;top:-48px;z-index:100;background:#0b6f93;color:#fff;padding:8px 12px;border-radius:6px;text-decoration:none}.skip:focus{top:8px}
+
+a { color: var(--accent); } a.btn { display: inline-block; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; text-decoration: none; background: var(--panel); min-height: 36px; }
+.skip { color: #fff; }
+
+/* chips: readable on both themes (the dark palette's bright green/red are meant for text on dark, not for backgrounds) */
+.chip.good { background: transparent; color: var(--good); border: 1px solid var(--good); font-weight: 600; }
+.chip.bad { background: transparent; color: var(--bad); border: 1px solid var(--bad); font-weight: 600; }

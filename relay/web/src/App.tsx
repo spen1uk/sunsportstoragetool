@@ -45,6 +45,7 @@ export function App() {
   const cur = NAV.find((n) => n.key === tab)!;
   return (
     <div className="shell">
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
       <nav className="rail" aria-label="Main">
         <div className="brand"><span className="logo">≈</span><span className="brand-text">Relay</span></div>
         {NAV.filter((n) => n.key !== 'migration' || me.user.role === 'owner' || me.user.role === 'admin').map((n) => (
@@ -55,7 +56,8 @@ export function App() {
         <div className="spacer" />
         <button className="navbtn" onClick={async () => { await post('/api/auth/logout'); setMe(null); }}><span className="navicon">⏻</span><span className="navlabel">Sign out</span></button>
       </nav>
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
+        <h1 className="sr-only">{cur.label}</h1>
         <header className="topbar">
           <strong>{me.workspace.name}</strong>
           {me.simulated && <span className="badge demo" title="No real SMS provider is connected. Nothing leaves this system.">DEMO · simulated SMS — no real texts are sent</span>}
@@ -98,7 +100,7 @@ function Bell({ me, onOpen, onOpenChannel }: { me: Me; onOpen: (conversationId: 
 function Login({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [err, setErr] = useState('');
   return (
-    <div className="center">
+    <main className="center" id="main">
       <form className="card login" onSubmit={async (e) => { e.preventDefault(); setErr(''); try { await post('/api/auth/login', { email, password }); onDone(); } catch (x: any) { setErr(x.message); } }}>
         <h1>Relay</h1><p className="muted">Sun Sport Marine</p>
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
@@ -106,6 +108,6 @@ function Login({ onDone }: { onDone: () => void }) {
         {err && <p className="error" role="alert">{err}</p>}
         <button className="primary" type="submit">Sign in</button>
       </form>
-    </div>
+    </main>
   );
 }

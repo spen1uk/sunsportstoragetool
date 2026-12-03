@@ -24,6 +24,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
   const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
   const selRef = useRef(sel); selRef.current = sel;
   const [tick, setTick] = useState(0);
+  const [ptick, setPtick] = useState(0); const [counts, setCounts] = useState<Record<string, number>>({});
   const [selecting, setSelecting] = useState(false); const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const loadList = useCallback(() => {
@@ -33,11 +34,13 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
   }, [filters]);
   useEffect(() => { const t = setTimeout(loadList, 150); return () => clearTimeout(t); }, [loadList]);
   useEffect(() => subscribe((e) => {
+    if (e.type === 'presence') { setPtick((n) => n + 1); return; }
     if (e.type === 'typing' && e.userId !== me.user.id) setTyping((t) => ({ ...t, [e.conversationId]: { name: e.name, at: Date.now() } }));
     else if (e.type === 'notification' || e.type === 'chat.message' || e.type === 'inventory.updated') { /* handled elsewhere */ }
     else { loadList(); if (e.type === 'resync' || e.conversationId === selRef.current) setTick((n) => n + 1); }
   }), [loadList, me.user.id]);
 
+  useEffect(() => { if (!list?.length) return; const ids = list.slice(0, 200).map((x: any) => x.id); const go = () => post('/api/presence/counts', { ids }).then(setCounts).catch(() => {}); go(); const t = setInterval(go, 10_000); return () => clearInterval(t); }, [list, ptick]);
   const open = (id: string) => { setSel(id); setPanel('thread'); };
   return (
     <div className={`inbox panel-${panel}`}>
@@ -63,6 +66,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
                 <span className={`chip ${c.responsibility === 'needs_our_reply' ? 'warn' : ''}`}>{RESP[c.responsibility]}</span>
                 {c.department_name && <span className="chip">{c.department_name}</span>}
                 <span className="chip">{c.assignee_name ?? 'Unassigned'}</span>
+                {counts[c.id] > 0 && <span className="chip info" title="Someone else is looking at this conversation right now">👁 {counts[c.id]}</span>}
                 {c.handling_mode !== 'human' && <span className="chip info">{MODE[c.handling_mode]}</span>}
                 <span className="chip">SMS{c.is_simulated ? ' (demo)' : ''}</span>
               </span>
@@ -70,7 +74,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
         {me.simulated && <Simulate onDone={loadList} />}
       </section>
       <section className="pane thread">
-        {sel ? <Thread key={sel} id={sel} tz={me.workspace.timezone} compose={compose?.conversationId === sel ? compose : null} onComposeUsed={onComposeUsed} tick={tick} typing={typing[sel]} onBack={() => setPanel('list')} onInfo={() => setPanel('info')} onChanged={loadList} /> : <p className="muted pad">Select a conversation.</p>}
+        {sel ? <Thread key={sel} id={sel} ptick={ptick} tz={me.workspace.timezone} compose={compose?.conversationId === sel ? compose : null} onComposeUsed={onComposeUsed} tick={tick} typing={typing[sel]} onBack={() => setPanel('list')} onInfo={() => setPanel('info')} onChanged={loadList} /> : <p className="muted pad">Select a conversation.</p>}
       </section>
       <section className="pane side">
         {sel && <SideInfo key={sel + tick} id={sel} me={me} onOpenTeam={onOpenTeam} onBack={() => setPanel('thread')} onChanged={() => { loadList(); setTick((n) => n + 1); }} />}
@@ -91,8 +95,19 @@ function Simulate({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Thread({ id, tz, compose, onComposeUsed, tick, typing, onBack, onInfo, onChanged }: { id: string; tz: string; compose: Compose | null; onComposeUsed?: () => void; tick: number; typing?: { name: string; at: number }; onBack: () => void; onInfo: () => void; onChanged: () => void }) {
+function Thread({ id, ptick, tz, compose, onComposeUsed, tick, typing, onBack, onInfo, onChanged }: { id: string; ptick: number; tz: string; compose: Compose | null; onComposeUsed?: () => void; tick: number; typing?: { name: string; at: number }; onBack: () => void; onInfo: () => void; onChanged: () => void }) {
   const [data, setData] = useState<any>(null); const [draft, setDraft] = useState(''); const [err, setErr] = useState(''); const [loadErr, setLoadErr] = useState(''); const [warn, setWarn] = useState<string | null>(null);
+  const [others, setOthers] = useState<{ id: string; name: string }[]>([]);
+  // Presence: tell the server we are looking at this conversation (every 10 s while the tab is visible) and say so when we leave.
+  useEffect(() => {
+    const beat = () => { if (document.visibilityState === 'visible') post('/api/presence', { conversationId: id }).catch(() => {}); };
+    // Closing a tab sends no goodbye by itself: say it on pagehide (best effort; the server also expires us after ~25 s), and re-check who is here periodically so a vanished colleague clears.
+    const bye = () => { fetch('/api/presence', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-relay-csrf': '1' }, body: JSON.stringify({ conversationId: null }) }).catch(() => {}); };
+    const refresh = () => get(`/api/conversations/${id}/viewers`).then(setOthers).catch(() => {});
+    beat(); const t = setInterval(() => { beat(); refresh(); }, 10_000); document.addEventListener('visibilitychange', beat); window.addEventListener('pagehide', bye);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', beat); window.removeEventListener('pagehide', bye); post('/api/presence', { conversationId: null }).catch(() => {}); };
+  }, [id]);
+  useEffect(() => { get(`/api/conversations/${id}/viewers`).then(setOthers).catch(() => setOthers([])); }, [id, ptick]);
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]); const [showTpl, setShowTpl] = useState(false); const [showSched, setShowSched] = useState(false); const [tpls, setTpls] = useState<any[]>([]); const [tplSearch, setTplSearch] = useState('');
   const [sched, setSched] = useState<any[]>([]); const [when, setWhen] = useState(''); const [tplMissing, setTplMissing] = useState<string[]>([]);
   const [packageId, setPackageId] = useState<string | null>(null); const [showVoice, setShowVoice] = useState(false); const [aDrafts, setADrafts] = useState<any[]>([]);
@@ -122,7 +137,7 @@ function Thread({ id, tz, compose, onComposeUsed, tick, typing, onBack, onInfo, 
     <div className="threadwrap">
       <div className="thread-head">
         <button className="linkbtn show-m" onClick={onBack} aria-label="Back to list">←</button>
-        <div><strong>{c.contact_name || 'Conversation'}</strong> <span className="muted small">{RESP[c.responsibility]} · {MODE[c.handling_mode]}</span></div>
+        <div><strong>{c.contact_name || 'Conversation'}</strong> <span className="muted small">{RESP[c.responsibility]} · {MODE[c.handling_mode]}</span>{others.length > 0 && <span className="chip info" role="status" style={{ marginLeft: 8 }}>{others.map((o) => o.name).join(', ')} {others.length === 1 ? 'is' : 'are'} also here</span>}</div>
         <button className="linkbtn show-m right" onClick={onInfo}>Customer ⓘ</button>
       </div>
       {c.is_simulated && <div className="banner">DEMO conversation — messages here never leave Relay.</div>}

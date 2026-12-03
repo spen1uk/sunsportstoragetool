@@ -11,6 +11,7 @@ import * as channels from '../domain/channels.js';
 import { goLiveChecks } from '../domain/golive.js';
 import * as merge from '../domain/merge.js';
 import * as bulk from '../domain/bulk.js';
+import * as presence from '../domain/presence.js';
 
 declare module 'fastify' { interface FastifyRequest { svc?: svc.ServiceContext; correlationId?: string } }
 
@@ -85,6 +86,9 @@ export function registerPhase6(app: FastifyInstance, A: (r: FastifyRequest) => A
   app.post('/api/contacts/merges/:id/undo', async (r) => merge.undoMerge(A(r), rid(r), z.object({ confirm: z.string() }).parse(r.body).confirm));
   app.post('/api/bulk/preview', async (r) => bulk.previewBulk(A(r), r.body));
   app.post('/api/bulk/apply', async (r) => bulk.applyBulk(A(r), r.body));
+  app.post('/api/presence', async (r) => { await presence.beat(A(r), z.object({ conversationId: uuid.nullable() }).parse(r.body).conversationId); return { ok: true }; });
+  app.get('/api/conversations/:id/viewers', async (r) => presence.viewers(A(r), rid(r)));
+  app.post('/api/presence/counts', async (r) => presence.viewerCounts(A(r), z.object({ ids: z.array(uuid).max(200) }).parse(r.body).ids));
   app.get('/api/channels', async (r) => channels.listChannels(A(r)));
   app.post('/api/channels', async (r) => channels.createChannel(A(r), r.body));
   app.post('/api/channels/:id/live', async (r) => channels.setChannelLive(A(r), rid(r), r.body));
