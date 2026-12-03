@@ -18,6 +18,8 @@ import { processWebhookEvent } from '../domain/inbound.js';
 import { publish } from '../domain/events.js';
 import { getProvider, registerProvider, signWebhook, WebhookParseError } from '../providers/sms.js';
 import { twilioConfigured, twilioProvider } from '../providers/twilio.js';
+import { anthropicFromEnv } from '../providers/anthropic.js';
+import { registerSummaryProvider } from '../providers/summarizer.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { registerPhase2 } from './phase2.js';
@@ -85,6 +87,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
   // Twilio (and similar) post form-encoded webhooks; keep the raw string so signatures are verified over exactly what was sent.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (req, body, done) => { (req as any).rawBody = body; done(null, Object.fromEntries(new URLSearchParams(body as string))); });
   if (twilioConfigured()) registerProvider(twilioProvider);
+  { const ai = anthropicFromEnv(); if (ai) registerSummaryProvider(ai); }   // AI summaries stay OFF unless AI_SUMMARY_PROVIDER=anthropic and a key are both set
   const A = (req: FastifyRequest) => req.actor!;
   const idParam = (req: FastifyRequest) => z.string().uuid().parse((req.params as any).id);
 

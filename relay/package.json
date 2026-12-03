@@ -29,6 +29,7 @@
     "init:workspace:prod": "node dist/db/init.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@fastify/cookie": "^11.1.3",
     "@fastify/multipart": "^10.1.3",
     "@fastify/rate-limit": "^11.2.1",

@@ -11,3 +11,10 @@ When an LLM provider (OpenAI / Anthropic) is added after the owner supplies an A
 | Drafts / matching assistance | The relevant conversation text and verified inventory rows | Anything outside the viewer's permission scope |
 
 Controls already in place: provider adapter interface with citation validation (evidence must cite messages inside the chunk); per-call usage rows in `ai_usage` (cost is NULL when unknown, never invented); provider failure never blocks messaging (tested). Still TODO before enabling: per-workspace provider/model selection UI, spend limits, provider data-retention terms review (verify against the provider's current policy at that time).
+
+## Anthropic adapter (built, untested against the live API)
+`src/providers/anthropic.ts` implements the summary provider with the official Anthropic SDK. It is **off** unless the server has both
+`AI_SUMMARY_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. When on, each chunk (≤40 customer-visible messages, labelled m1…mN, bodies capped at
+1,500 characters) is sent; ids, phone numbers, names, notes, team chat, consent and payment data are not. Output is schema-validated; citations are
+mapped from labels, unknown ones dropped; `origin` is derived from message direction; refusals/truncation fail the chunk. Usage is logged to
+`ai_usage` with cost NULL unless you set prices. Tests use a fake client only — no real call has been made. Turning it on is the owner's decision.

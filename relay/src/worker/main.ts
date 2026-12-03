@@ -9,11 +9,14 @@ import { assertProductionConfig, beat } from '../domain/ops.js';
 import { pool } from '../db/pool.js';
 import { registerProvider } from '../providers/sms.js';
 import { twilioConfigured, twilioProvider } from '../providers/twilio.js';
+import { anthropicFromEnv } from '../providers/anthropic.js';
+import { registerSummaryProvider } from '../providers/summarizer.js';
 
 /** Poll loop. Safe to run multiple workers (SKIP LOCKED); crashed workers' jobs are reclaimed after the lease expires. */
 process.env.RELAY_PROCESS = 'worker';
 assertProductionConfig();
 if (twilioConfigured()) registerProvider(twilioProvider);
+{ const ai = anthropicFromEnv(); if (ai) registerSummaryProvider(ai); }   // AI summaries stay OFF unless AI_SUMMARY_PROVIDER=anthropic and a key are both set
 await migrate();
 await scheduleMaintenance();   // idempotent (dedupe key)
 await scheduleWorkflowScan();
