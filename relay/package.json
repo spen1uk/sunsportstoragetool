@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Relay — Sun Sport Marine communications platform",
+  "description": "Relay \u2014 Sun Sport Marine communications platform",
   "scripts": {
     "dev:server": "tsx watch src/server/main.ts",
     "dev:worker": "tsx watch src/worker/main.ts",
@@ -24,7 +24,9 @@
     "start:prod:worker": "node dist/worker/main.js",
     "backup": "scripts/backup.sh",
     "drill:restore": "tsx scripts/restore-drill.ts",
-    "drill:recovery": "tsx scripts/recovery-drill.ts"
+    "drill:recovery": "tsx scripts/recovery-drill.ts",
+    "init:workspace": "tsx src/db/init.ts",
+    "init:workspace:prod": "node dist/db/init.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",

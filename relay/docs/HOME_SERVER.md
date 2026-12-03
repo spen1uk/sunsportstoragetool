@@ -1,0 +1,54 @@
+# Running Relay on your own computer
+
+**Status:** the Relay application side is rehearsed (settings generation, database, build, first-time owner setup, production boot with the safety guard, demo logins absent, simulator off). The **Ubuntu-specific installer (`deploy/install-ubuntu.sh`) and the systemd services have not yet been run on a real Ubuntu machine**, so expect to paste me an error or two the first time. Nothing here touches Kenect, RingCentral, your business number or Sandra.
+
+## Be honest about the trade-off
+A home server is free to host but it is **your business's customer texting**. If the computer, your internet or the power is down:
+- Customers can still text the number, but **Relay will not receive them** while it is offline. Whether Twilio retries a failed delivery, and for how long, was not stated in the Twilio pages I read, so assume missed texts are **lost to Relay** (they would still exist in Twilio's logs).
+- That is exactly why **Kenect stays on for your real business number** until Relay has run reliably for a long time on the test number.
+Cheap protection: a UPS (battery backup) for the computer **and** the router/modem, BIOS set to "power on after power loss", wired Ethernet (not Wi-Fi), automatic security updates, and a daily backup copied off the machine. You can move the same install to a rented server later with the same installer.
+
+## The computer
+64-bit CPU, **4 GB RAM** (2 GB is the bare minimum), an **SSD** (old spinning disks fail), 20 GB free, wired network. Not verified on real hardware; Relay itself is light. Install **Ubuntu Server 24.04 LTS** (or 22.04), enable the SSH server if you want to manage it remotely, give it a fixed address on your network (a DHCP reservation in your router).
+
+## The public address (Twilio needs to reach Relay)
+Twilio only talks to a public **https** address. Choose one way:
+
+**A. Cloudflare Tunnel (recommended; no router changes).** From Cloudflare's current docs (read 2026-12-03): needs a free-to-start Cloudflare account and **a domain on Cloudflare**; `cloudflared` on your server makes an *outbound* connection to Cloudflare; **no open ports and no static IP**. If the server is off, visitors see Cloudflare error 1033.
+  - **Important about your domain:** to publish a site through the tunnel the domain must use Cloudflare for DNS. **Do not move `sunsportmarinehub.com` casually**: Sandra's hub lives under it, and moving DNS without copying every record can take Sandra (and your email, if hosted there) offline. Safer: register a **separate inexpensive domain just for Relay** and put only that on Cloudflare. (Domain price not verified.)
+  - Use a single-level name such as `relay.yourdomain.com` (multi-level names need an extra paid certificate, per the docs).
+  - Steps: Cloudflare dashboard → Networking → Tunnels → Create Tunnel → pick Debian/Linux → copy the install command it shows (the exact button text wasn't captured in the docs, follow the dashboard) → run it on the server; typically `sudo cloudflared service install <TOKEN>` after installing the apt package from pkg.cloudflare.com. → Routes → Add route → Published application → hostname `relay` + your domain, service URL `http://localhost:4000`.
+**B. Router port-forwarding + a dynamic-DNS name + Caddy.** Works, but exposes your home network to the internet and breaks when your IP changes. Not recommended.
+**C. Rent a ~$12/month server instead** and skip all of this (same installer).
+
+## Install (on the server)
+```
+git clone https://github.com/spen1uk/sunsportstoragetool.git && cd sunsportstoragetool && git checkout claude/busy-wozniak-ngzpnc && cd relay
+sudo bash deploy/install-ubuntu.sh https://relay.YOURDOMAIN.com
+```
+It installs Node 22 and PostgreSQL, creates a locked-down `relay` user, generates all secrets into `/etc/relay/relay.env` (readable by `relay` only), builds, and starts `relay-server`, `relay-worker` and a nightly backup timer. **Copy `CREDENTIAL_KEY_HEX` from `/etc/relay/relay.env` into a password manager immediately**; backups do not contain it and stored credentials are unrecoverable without it.
+
+Create your real owner login (no demo data is ever added):
+```
+sudo -u relay env $(grep -v '^#' /etc/relay/relay.env | xargs) node /opt/relay/dist/db/init.js
+```
+It asks for business name, timezone, your name, email and a 12+ character password (not shown).
+
+## Connect Twilio (after the public address works)
+1. Edit `/etc/relay/relay.env`: fill `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_AUTH_TOKEN` (Console → Account; the auth token is needed to verify inbound texts). `sudo systemctl restart relay-server relay-worker`.
+2. Relay → Settings → Texting channels → **Add a Twilio number** (`+12625876891` and Messaging Service `MGcb35…`). It starts OFF.
+3. Turn live on for **your own phone only** (test mode) and send yourself a text from the inbox.
+4. **Receiving:** in Twilio, set the number's incoming-message URL and status callback to the address Settings shows. **This takes the number's incoming texts away from Sandra's hub** (you said that's acceptable on the test number). Reply to the test text and confirm it appears in Relay. Test STOP/START with a staff phone.
+
+## Day-to-day
+- Health: Settings → System health (needs the worker alive); `journalctl -u relay-server -u relay-worker`.
+- Updates: `git pull`, re-run the installer (idempotent), it rebuilds and restarts. Take a backup first (`sudo systemctl start relay-backup`).
+- Backups land in `/var/backups/relay`. **Copy them to an external drive or cloud storage regularly** (a backup on the same disk is not a backup) and rehearse a restore (`docs/RUNBOOK.md`).
+- Security: `sudo ufw default deny incoming && sudo ufw allow OpenSSH && sudo ufw enable` (the tunnel is outbound-only), SSH keys not passwords, `unattended-upgrades` on, full-disk encryption if the machine could be stolen.
+
+## Go-live checklist (all before real customers)
+- [ ] UPS on computer + router, auto power-on after outage
+- [ ] Owner login works; demo logins absent
+- [ ] Twilio credentials set; test text out from Relay ✔; test text **in** to Relay ✔; STOP/START ✔
+- [ ] Backup ran, copied off the machine, restore rehearsed
+- [ ] You know what happens when the server is down (above) and Kenect is still on the business number
