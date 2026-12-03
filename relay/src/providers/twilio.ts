@@ -108,3 +108,12 @@ export const twilioProvider: SmsProvider = {
 
 export const twilioConfigured = () => !!(config.twilio.accountSid && config.twilio.apiKeySid && config.twilio.apiKeySecret);
 export type { SendOutcome };
+
+/** Read-only GET against Twilio's API with the configured key (used by the go-live checks only). Never sends or changes anything. */
+export async function twilioGet(path: string): Promise<{ status: number; json: any }> {
+  const t = config.twilio;
+  if (!t.accountSid || !t.apiKeySid || !t.apiKeySecret) throw new Error('Twilio credentials are not configured on this server');
+  const res = await twilioHttp.transport(`${t.apiBase}${path}`, { method: 'GET', timeoutMs: 15_000, body: '', headers: { accept: 'application/json', authorization: `Basic ${Buffer.from(`${t.apiKeySid}:${t.apiKeySecret}`).toString('base64')}` } });
+  let json: any = null; try { json = JSON.parse(res.text); } catch { /* not JSON */ }
+  return { status: res.status, json };
+}

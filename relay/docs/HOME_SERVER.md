@@ -40,6 +40,9 @@ It asks for business name, timezone, your name, email and a 12+ character passwo
 3. Turn live on for **your own phone only** (test mode) and send yourself a text from the inbox.
 4. **Receiving:** in Twilio, set the number's incoming-message URL and status callback to the address Settings shows. **This takes the number's incoming texts away from Sandra's hub** (you said that's acceptable on the test number). Reply to the test text and confirm it appears in Relay. Test STOP/START with a staff phone.
 
+## Check readiness any time
+Relay → Settings → **Go-live readiness** lists what is done and what is still to do (public address, production settings, worker, backup, Twilio keys and auth token, number added, live state). **Check Twilio (read-only)** asks Twilio where the number's incoming texts go today, naming the host, and tells you what changing it would take away. It never sends a message or changes anything.
+
 ## Day-to-day
 - Health: Settings → System health (needs the worker alive); `journalctl -u relay-server -u relay-worker`.
 - Updates: `git pull`, re-run the installer (idempotent), it rebuilds and restarts. Take a backup first (`sudo systemctl start relay-backup`).

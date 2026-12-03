@@ -35,3 +35,21 @@ export function Channels({ isOwner }: { isOwner: boolean }) {
     </section>
   );
 }
+
+const ICON: Record<string, string> = { ok: '✔', todo: '✖', warn: '!', unknown: '?' };
+/** Is this installation ready for real texting? Local checks load instantly; the Twilio checks run only when you press the button (read-only). */
+export function GoLive() {
+  const [checks, setChecks] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const load = useCallback(async (twilio: boolean) => { setBusy(true); setErr(''); try { setChecks((await get(`/api/admin/go-live${twilio ? '?twilio=1' : ''}`)).checks); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }, []);
+  useEffect(() => { load(false); }, [load]);
+  const open = (checks ?? []).filter((c) => c.state === 'todo').length;
+  return (
+    <section className="card section" aria-labelledby="gl-h"><h3 id="gl-h">Go-live readiness</h3>
+      <p className="muted small">Checks whether this installation is ready for real texting. It never sends a message or changes a setting, here or at Twilio.</p>
+      {err && <div className="banner warn" role="alert">{err}</div>}
+      {checks && <p className={open ? 'small warn' : 'small'} role="status">{open ? `${open} thing(s) still to do.` : 'Nothing blocking.'}</p>}
+      {(checks ?? []).map((c) => <div key={c.key} className="trow"><span><strong aria-hidden>{ICON[c.state]}</strong> <span className="sr-only">{c.state}: </span>{c.title}<div className="small muted">{c.detail}{c.fix ? <> <em>Next: {c.fix}</em></> : null}</div></span></div>)}
+      <button disabled={busy} onClick={() => load(true)}>Check Twilio (read-only)</button>
+    </section>
+  );
+}

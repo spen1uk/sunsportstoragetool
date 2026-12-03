@@ -8,6 +8,7 @@ import * as sandra from '../domain/sandra.js';
 import { ackEvents, pullEvents } from '../domain/service-events.js';
 import { eraseContact, exportContact } from '../domain/privacy.js';
 import * as channels from '../domain/channels.js';
+import { goLiveChecks } from '../domain/golive.js';
 
 declare module 'fastify' { interface FastifyRequest { svc?: svc.ServiceContext; correlationId?: string } }
 
@@ -71,6 +72,7 @@ export function registerSandraApi(app: FastifyInstance) {
 /** Staff/admin management of the assistant (cookie-authenticated like the rest of the app). */
 export function registerPhase6(app: FastifyInstance, A: (r: FastifyRequest) => Actor) {
   const rid = (r: FastifyRequest, k = 'id') => uuid.parse((r.params as Record<string, string>)[k]);
+  app.get('/api/admin/go-live', async (r) => { const a = A(r); if (!isAdmin(a)) throw new HttpError(403, 'owner or admin required'); return { checks: await goLiveChecks(a.workspaceId, { twilio: (r.query as { twilio?: string }).twilio === '1' }) }; });
   app.get('/api/channels', async (r) => channels.listChannels(A(r)));
   app.post('/api/channels', async (r) => channels.createChannel(A(r), r.body));
   app.post('/api/channels/:id/live', async (r) => channels.setChannelLive(A(r), rid(r), r.body));
