@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fmtTime, get, nameOf, post, subscribe, uuid } from './api';
 import type { Me } from './App';
+import { BulkBar } from './Bulk';
 import { ContactCard } from './Customers';
 import { Attachment } from './Media';
 import { upload } from './api';
@@ -23,6 +24,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
   const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
   const selRef = useRef(sel); selRef.current = sel;
   const [tick, setTick] = useState(0);
+  const [selecting, setSelecting] = useState(false); const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const loadList = useCallback(() => {
     const q = new URLSearchParams(); if (filters.status) q.set('status', filters.status); if (filters.responsibility) q.set('responsibility', filters.responsibility);
@@ -49,9 +51,11 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
             <label className="inline"><input type="checkbox" checked={filters.unread} onChange={(e) => setFilters({ ...filters, unread: e.target.checked })} /> Unread</label>
           </div>
         </div>
+        <div className="pad"><button onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>{selecting ? 'Cancel selecting' : 'Select several…'}</button>{selecting && list && <> <button onClick={() => setPicked(new Set(list.map((x: any) => x.id)))}>Select all shown</button></>}</div>
+        {selecting && picked.size > 0 && <BulkBar ids={[...picked]} onDone={() => { loadList(); setTick((n) => n + 1); }} onCancel={() => { setSelecting(false); setPicked(new Set()); }} />}
         {list === null ? <p className="muted pad">Loading…</p> : list.length === 0 ? <div className="pad muted"><p>No conversations match.</p><p className="small">Customer texts appear here automatically. {me.simulated && 'In demo mode, open any conversation… or use “Simulate customer text” below.'}</p></div> :
           <ul className="rows">{list.map((c) => (
-            <li key={c.id}><button className={`row ${sel === c.id ? 'sel' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => open(c.id)}>
+            <li key={c.id} className={selecting ? 'pickrow' : ''}>{selecting && <input type="checkbox" className="pick" aria-label={`Select ${nameOf(c)}`} checked={picked.has(c.id)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />}<button className={`row ${sel === c.id ? 'sel' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => (selecting ? setPicked((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; }) : open(c.id))}>
               <span className="rowtop"><strong>{nameOf(c)}</strong><span className="muted small">{fmtTime(c.last_message_at)}</span></span>
               <span className="preview">{c.last_preview ?? <i>No messages yet</i>}</span>
               <span className="chips">

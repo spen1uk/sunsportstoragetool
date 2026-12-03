@@ -9,6 +9,8 @@ import { ackEvents, pullEvents } from '../domain/service-events.js';
 import { eraseContact, exportContact } from '../domain/privacy.js';
 import * as channels from '../domain/channels.js';
 import { goLiveChecks } from '../domain/golive.js';
+import * as merge from '../domain/merge.js';
+import * as bulk from '../domain/bulk.js';
 
 declare module 'fastify' { interface FastifyRequest { svc?: svc.ServiceContext; correlationId?: string } }
 
@@ -73,6 +75,16 @@ export function registerSandraApi(app: FastifyInstance) {
 export function registerPhase6(app: FastifyInstance, A: (r: FastifyRequest) => Actor) {
   const rid = (r: FastifyRequest, k = 'id') => uuid.parse((r.params as Record<string, string>)[k]);
   app.get('/api/admin/go-live', async (r) => { const a = A(r); if (!isAdmin(a)) throw new HttpError(403, 'owner or admin required'); return { checks: await goLiveChecks(a.workspaceId, { twilio: (r.query as { twilio?: string }).twilio === '1' }) }; });
+  // ----- merge duplicate contacts (owner/admin, reviewed, reversible) and bulk actions (preview first) -----
+  const pair = z.object({ survivorId: uuid, duplicateId: uuid });
+  app.get('/api/contacts/duplicates', async (r) => merge.duplicateCandidates(A(r)));
+  app.get('/api/contacts/merges', async (r) => merge.listMerges(A(r)));
+  app.post('/api/contacts/merge/preview', async (r) => { const b = pair.parse(r.body); return merge.previewMerge(A(r), b.survivorId, b.duplicateId); });
+  app.post('/api/contacts/merge', async (r) => merge.mergeContacts(A(r), pair.extend({ choices: z.record(z.string(), z.enum(['survivor', 'duplicate'])).optional(), token: z.string().min(10), confirm: z.string() }).parse(r.body)));
+  app.post('/api/contacts/merge/dismiss', async (r) => { const b = z.object({ a: uuid, b: uuid }).parse(r.body); await merge.dismissPair(A(r), b.a, b.b); return { ok: true }; });
+  app.post('/api/contacts/merges/:id/undo', async (r) => merge.undoMerge(A(r), rid(r), z.object({ confirm: z.string() }).parse(r.body).confirm));
+  app.post('/api/bulk/preview', async (r) => bulk.previewBulk(A(r), r.body));
+  app.post('/api/bulk/apply', async (r) => bulk.applyBulk(A(r), r.body));
   app.get('/api/channels', async (r) => channels.listChannels(A(r)));
   app.post('/api/channels', async (r) => channels.createChannel(A(r), r.body));
   app.post('/api/channels/:id/live', async (r) => channels.setChannelLive(A(r), rid(r), r.body));

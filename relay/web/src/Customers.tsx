@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, post, fmtTime, nameOf } from './api';
 import type { Me } from './App';
+import { Duplicates } from './Merge';
 
 export function Customers({ me }: { me: Me }) {
   const [rows, setRows] = useState<any[] | null>(null); const [search, setSearch] = useState(''); const [sel, setSel] = useState<string | null>(null);
   const [form, setForm] = useState({ firstName: '', lastName: '', phone: '' }); const [err, setErr] = useState('');
+  const [view, setView] = useState<'people' | 'dupes'>('people'); const isAdmin = me.user.role === 'owner' || me.user.role === 'admin';
   const load = useCallback(() => get('/api/contacts?search=' + encodeURIComponent(search)).then(setRows).catch((e) => setErr(e.message)), [search]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   return (
     <div className="split">
       <section className={`pane list ${sel ? 'hide-m' : ''}`}>
+        {isAdmin && <div className="tabs" role="tablist">{(['people', 'dupes'] as const).map((t) => <button key={t} role="tab" aria-selected={view === t} className={view === t ? 'active' : ''} onClick={() => setView(t)}>{t === 'people' ? 'People' : 'Possible duplicates'}</button>)}</div>}
+        {view === 'dupes' ? <Duplicates onChange={load} /> : <>
         <div className="pane-head"><input placeholder="Search name, phone, email…" aria-label="Search customers" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <form className="addrow" onSubmit={async (e) => { e.preventDefault(); setErr(''); try { await post('/api/contacts', form); setForm({ firstName: '', lastName: '', phone: '' }); load(); } catch (x: any) { setErr(x.message); } }}>
           <input placeholder="First" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} aria-label="First name" />
@@ -24,6 +28,7 @@ export function Customers({ me }: { me: Me }) {
               <strong>{nameOf(c)}</strong><span className="muted small">{c.phone}</span>
               <span className="chips">{c.sms_opted_out && <span className="chip bad">Opted out</span>}{c.do_not_text && <span className="chip bad">Do not text</span>}{c.outbound_blocked && <span className="chip bad">Outbound blocked</span>}</span>
             </button></li>))}</ul>}
+        </>}
       </section>
       <section className={`pane detail ${sel ? '' : 'hide-m'}`}>
         {sel ? <ContactCard id={sel} me={me} onBack={() => setSel(null)} onChange={load} /> : <p className="muted pad">Select a customer.</p>}

@@ -60,3 +60,5 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 @media (max-width: 600px) { .tbl td, .tbl th { padding: 4px 4px; } .tbl input[type=time] { font-size: 14px; } }
 
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.pickrow{display:flex;align-items:center;gap:8px}.pickrow .row{flex:1;min-width:0}.pick{width:20px;height:20px;flex:none;margin-left:12px}

@@ -26,3 +26,5 @@ Legend: [ ] todo · [~] partial · [x] done+verified (evidence in BUILD_STATUS.m
 ## §17 Final report, cost model, runbook, migration checklist
 
 ## §16 Phase 7  [x] import tooling (map/preview/stage/commit/reconcile/rollback, originals preserved, opt-outs retained, history-coverage disclosure) · [x] cutover checklist with gates · [x] plan docs (SMS-only feasibility, voice preservation, timing, tests, pilot, rollback) · [B] actual Kenect exports (availability unknown) · [B] live number steps, test-number evidence, pilot, cutover (owner approval + provider) · Kenect never cancelled by Relay
+
+## Phase 9 additions  [x] reviewed duplicate merge with conflict handling and rollback · [x] bulk actions with previews · [ ] presence indicators · [B] push notifications (device validation)
