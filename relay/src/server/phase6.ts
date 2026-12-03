@@ -7,6 +7,7 @@ import * as svc from '../domain/service-identities.js';
 import * as sandra from '../domain/sandra.js';
 import { ackEvents, pullEvents } from '../domain/service-events.js';
 import { eraseContact, exportContact } from '../domain/privacy.js';
+import * as channels from '../domain/channels.js';
 
 declare module 'fastify' { interface FastifyRequest { svc?: svc.ServiceContext; correlationId?: string } }
 
@@ -70,6 +71,9 @@ export function registerSandraApi(app: FastifyInstance) {
 /** Staff/admin management of the assistant (cookie-authenticated like the rest of the app). */
 export function registerPhase6(app: FastifyInstance, A: (r: FastifyRequest) => Actor) {
   const rid = (r: FastifyRequest, k = 'id') => uuid.parse((r.params as Record<string, string>)[k]);
+  app.get('/api/channels', async (r) => channels.listChannels(A(r)));
+  app.post('/api/channels', async (r) => channels.createChannel(A(r), r.body));
+  app.post('/api/channels/:id/live', async (r) => channels.setChannelLive(A(r), rid(r), r.body));
   app.get('/api/assistant/catalog', async () => ({ scopes: svc.SCOPES, autonomy: svc.AUTONOMY }));
   app.get('/api/assistant/identities', async (r) => svc.listIdentities(A(r)));
   app.post('/api/assistant/identities', async (r) => svc.createIdentity(A(r), r.body));

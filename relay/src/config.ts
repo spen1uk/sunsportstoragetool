@@ -30,4 +30,7 @@ export const config = {
   backupDir: process.env.BACKUP_DIR ?? '',
   // Enables jobs that exist only for crash-recovery drills. Never set in production (assertProductionConfig refuses).
   testJobs: process.env.RELAY_TEST_JOBS === '1',
+  // Twilio SMS. Credentials come from the environment (never the database). All optional: the adapter is registered only when the key pair is present.
+  // authToken is needed only to VERIFY inbound webhooks (Twilio signs requests with the account auth token by default).
+  twilio: { accountSid: process.env.TWILIO_ACCOUNT_SID ?? '', apiKeySid: process.env.TWILIO_API_KEY_SID ?? '', apiKeySecret: process.env.TWILIO_API_KEY_SECRET ?? '', authToken: process.env.TWILIO_AUTH_TOKEN ?? '', apiBase: process.env.TWILIO_API_BASE ?? 'https://api.twilio.com' },
 };

@@ -7,10 +7,13 @@ import { scheduleConnectionScan } from '../integrations/connections.js';
 import { schedulePaymentReconcile } from '../domain/payments.js';
 import { assertProductionConfig, beat } from '../domain/ops.js';
 import { pool } from '../db/pool.js';
+import { registerProvider } from '../providers/sms.js';
+import { twilioConfigured, twilioProvider } from '../providers/twilio.js';
 
 /** Poll loop. Safe to run multiple workers (SKIP LOCKED); crashed workers' jobs are reclaimed after the lease expires. */
 process.env.RELAY_PROCESS = 'worker';
 assertProductionConfig();
+if (twilioConfigured()) registerProvider(twilioProvider);
 await migrate();
 await scheduleMaintenance();   // idempotent (dedupe key)
 await scheduleWorkflowScan();

@@ -131,7 +131,7 @@ export async function handleSendMessageJob(messageId: string) {
   }
   const row = (await pool.query(
     `SELECT m.*, c.revision, c.handling_mode, c.status AS conv_status, ct.inbound_blocked, ct.outbound_blocked, ct.do_not_text, ct.sms_opted_out, ct.marketing_status,
-            ch.provider, ch.is_simulated, ch.is_live_enabled, ch.address
+            ch.provider, ch.is_simulated, ch.is_live_enabled, ch.address, ch.provider_config, ch.live_allowlist
      FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN contacts ct ON ct.id=c.contact_id JOIN channels ch ON ch.id=c.channel_id WHERE m.id=$1`, [messageId])).rows[0];
 
   // Re-evaluate at execution time (scheduled/queued sends may have gone stale).
@@ -144,11 +144,13 @@ export async function handleSendMessageJob(messageId: string) {
   }
   if (!row.is_simulated && !row.is_live_enabled) return setStatus(messageId, 'failed', 'live sending not enabled for this channel (owner approval required)');
 
+  // Test mode: a live channel with an allowlist may text ONLY those numbers (compliance acknowledgments included).
+  if (!row.is_simulated && row.live_allowlist && !row.live_allowlist.includes(row.to_original)) return setStatus(messageId, 'suppressed', 'not_on_test_allowlist');
   const provider = getProvider(row.provider);
   if (!provider) return setStatus(messageId, 'failed', `no adapter registered for ${row.provider}`);
 
   const media = await signedMediaUrls(messageId);
-  const outcome = await provider.send({ from: row.address, to: row.to_original, body: row.body, idempotencyKey: row.idempotency_key ?? row.id, media }).catch((e): import('../providers/sms.js').SendOutcome => ({ kind: 'ambiguous', error: String(e?.message ?? e) }));
+  const outcome = await provider.send({ from: row.address, to: row.to_original, body: row.body, idempotencyKey: row.idempotency_key ?? row.id, media, channelConfig: row.provider_config }).catch((e): import('../providers/sms.js').SendOutcome => ({ kind: 'ambiguous', error: String(e?.message ?? e) }));
   switch (outcome.kind) {
     case 'accepted':
       await pool.query(`UPDATE messages SET status='provider_accepted', provider=$2, provider_message_id=$3, status_detail=NULL WHERE id=$1`, [messageId, row.provider, outcome.providerMessageId]);

@@ -15,10 +15,14 @@ export type NormalizedWebhook =
 export interface SmsProvider {
   key: string;
   isSimulated: boolean;
-  send(req: { from: string; to: string; body: string; idempotencyKey: string; media?: { url: string; contentType: string }[] }): Promise<SendOutcome>;
-  /** Throws on bad signature / stale timestamp. Returns normalized events. */
-  verifyAndParse(headers: Record<string, string | string[] | undefined>, rawBody: string): NormalizedWebhook[];
+  send(req: { from: string; to: string; body: string; idempotencyKey: string; media?: { url: string; contentType: string }[]; /** Non-secret per-channel settings (e.g. a Messaging Service SID). */ channelConfig?: Record<string, unknown> }): Promise<SendOutcome>;
+  /** Throws on bad signature / stale timestamp (Error) or unreadable payload (WebhookParseError). Returns normalized events. `ctx.url` is the public URL the provider called (some providers sign it). */
+  verifyAndParse(headers: Record<string, string | string[] | undefined>, rawBody: string, ctx?: { url: string }): NormalizedWebhook[];
+  /** What to answer the provider with after accepting a webhook (default: JSON ok). */
+  webhookAck?: { contentType: string; body: string };
 }
+/** The payload was authentic but is not something we understand. */
+export class WebhookParseError extends Error {}
 
 export function signWebhook(secret: string, timestamp: number, rawBody: string): string {
   return `t=${timestamp},v1=${createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`;

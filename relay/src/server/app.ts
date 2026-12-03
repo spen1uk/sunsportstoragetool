@@ -16,7 +16,8 @@ import * as contacts from '../domain/contacts.js';
 import { queueOutbound } from '../domain/messaging.js';
 import { processWebhookEvent } from '../domain/inbound.js';
 import { publish } from '../domain/events.js';
-import { getProvider, signWebhook } from '../providers/sms.js';
+import { getProvider, registerProvider, signWebhook, WebhookParseError } from '../providers/sms.js';
+import { twilioConfigured, twilioProvider } from '../providers/twilio.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { registerPhase2 } from './phase2.js';
@@ -81,6 +82,9 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
     if (!a && !open) throw new HttpError(401, 'not authenticated');
     req.actor = a ?? undefined;
   });
+  // Twilio (and similar) post form-encoded webhooks; keep the raw string so signatures are verified over exactly what was sent.
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (req, body, done) => { (req as any).rawBody = body; done(null, Object.fromEntries(new URLSearchParams(body as string))); });
+  if (twilioConfigured()) registerProvider(twilioProvider);
   const A = (req: FastifyRequest) => req.actor!;
   const idParam = (req: FastifyRequest) => z.string().uuid().parse((req.params as any).id);
 
@@ -179,9 +183,13 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
     const provider = getProvider((req.params as any).provider);
     if (!provider || (provider.isSimulated && config.env === 'production' && !config.allowSandboxInProduction)) throw new HttpError(404, 'unknown provider');
     let events;
-    try { events = provider.verifyAndParse(req.headers, (req as any).rawBody ?? ''); } catch (e) { return reply.status(401).send({ error: `signature rejected: ${(e as Error).message}` }); }
+    // The URL a provider signs is the PUBLIC one it called, not the internal one we see behind a proxy.
+    const publicUrl = `${config.publicBaseUrl.replace(/\/$/, '')}${req.url}`;
+    try { events = provider.verifyAndParse(req.headers, (req as any).rawBody ?? '', { url: publicUrl }); }
+    catch (e) { return reply.status(e instanceof WebhookParseError ? 400 : 401).send({ error: e instanceof WebhookParseError ? `unreadable webhook: ${e.message}` : `signature rejected: ${(e as Error).message}` }); }
     let duplicates = 0;
     for (const ev of events) if ((await processWebhookEvent(provider.key, ev)).duplicate) duplicates++;
+    if (provider.webhookAck) return reply.header('content-type', provider.webhookAck.contentType).send(provider.webhookAck.body);
     return { ok: true, processed: events.length - duplicates, duplicates };
   });
 

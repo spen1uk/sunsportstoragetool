@@ -113,3 +113,8 @@ Owner decisions/accounts unblock the remaining LIVE work: (1) answers to the Dis
 
 ### Phase 7 report (final)
 `npm run check` (typecheck incl. scripts + eslint + vitest): **401 tests passing across 18 files** (363 prior + 38 migration). Phase 6 drills unchanged. No live system touched.
+
+## Phase 8 (in progress) — real SMS via Twilio on a TEST number
+**Done**: Twilio adapter (`src/providers/twilio.ts`) from official docs; form-encoded + signed webhook route; owner-only channel management with live gate + mandatory test allowlist (migration 010); Settings → Texting channels; docs/TWILIO.md; 43 unit tests with mutation checks (allowlist, ambiguity, signature, sent≠delivered, allowlist-required).
+**Real-world evidence**: API key works; 10DLC brand + campaign approved; one real text sent via Twilio's API and delivered to the owner's phone (not through Relay's adapter).
+**Not done**: Relay sending/receiving a real text through its own adapter; public https hosting; STOP-confirmation behaviour; 262-269-0081 eligibility. The test number still routes incoming texts to Sandra's hub (untouched). Kenect/RingCentral/business number untouched.
