@@ -138,7 +138,10 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
     const q = z.object({ status: z.enum(['open', 'closed']).optional(), responsibility: z.string().optional(), assignee: z.string().optional(), department: z.string().uuid().optional(), search: z.string().max(100).optional(), unread: z.string().optional() }).parse(req.query);
     return conv.listConversations(A(req), { ...q, unreadOnly: q.unread === '1' });
   });
-  app.get('/api/conversations/:id', async (req) => conv.getThread(A(req), idParam(req)));
+  app.get('/api/conversations/:id', async (req) => {
+    const q = z.object({ before: z.coerce.number().int().positive().optional(), limit: z.coerce.number().int().min(1).max(1000).optional() }).parse(req.query);
+    return conv.getThread(A(req), idParam(req), { beforeSeq: q.before, limit: q.limit });
+  });
   app.post('/api/conversations', async (req) => {
     const b = z.object({ contactId: z.string().uuid(), departmentId: z.string().uuid().nullable().optional() }).parse(req.body);
     return { id: await contacts.openConversationFor(A(req), b.contactId, b.departmentId) };

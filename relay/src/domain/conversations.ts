@@ -24,34 +24,46 @@ export async function listConversations(a: Actor, q: { status?: string; responsi
   if (q.search) {
     params.push(`%${q.search}%`);
     const i = params.length;
-    where.push(`(ct.first_name ILIKE $${i} OR ct.last_name ILIKE $${i} OR ct.company ILIKE $${i} OR c.last_preview ILIKE $${i} OR EXISTS (SELECT 1 FROM contact_identities ci WHERE ci.contact_id=ct.id AND ci.original_value ILIKE $${i}) OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.body ILIKE $${i}))`);
+    // Candidate ids come from trigram-indexed lookups (UNION), evaluated once - not one subquery per conversation.
+    where.push(`c.id IN (
+      SELECT c2.id FROM conversations c2 JOIN contacts ct2 ON ct2.id=c2.contact_id WHERE c2.workspace_id=$1 AND (ct2.first_name ILIKE $${i} OR ct2.last_name ILIKE $${i} OR ct2.company ILIKE $${i})
+      UNION SELECT id FROM conversations WHERE workspace_id=$1 AND last_preview ILIKE $${i}
+      UNION SELECT c3.id FROM conversations c3 JOIN contact_identities ci ON ci.contact_id=c3.contact_id WHERE c3.workspace_id=$1 AND ci.original_value ILIKE $${i}
+      UNION SELECT conversation_id FROM messages WHERE workspace_id=$1 AND body ILIKE $${i})`);
   }
-  const unread = `COALESCE((SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.direction='inbound' AND m.imported_batch_id IS NULL AND m.seq > COALESCE(cr.last_read_seq,0)),0)`;
-  if (q.unreadOnly) where.push(`${unread} > 0`);
+  // Filter with a cheap EXISTS (partial index); the exact unread COUNT is computed only for the rows actually returned.
+  if (q.unreadOnly) where.push(`EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='inbound' AND m.imported_batch_id IS NULL AND m.seq > COALESCE(cr.last_read_seq,0))`);
   params.push(Math.min(q.limit ?? 100, 200));
   const r = await pool.query(
-    `SELECT c.id, c.contact_id, c.status, c.responsibility, c.handling_mode, c.assignee_user_id, c.department_id, c.tags, c.revision,
+    `SELECT x.*, COALESCE((SELECT count(*) FROM messages m WHERE m.conversation_id=x.id AND m.direction='inbound' AND m.imported_batch_id IS NULL
+              AND m.seq > COALESCE((SELECT last_read_seq FROM conversation_reads WHERE conversation_id=x.id AND user_id=$2),0)),0)::int AS unread
+     FROM (SELECT c.id, c.contact_id, c.status, c.responsibility, c.handling_mode, c.assignee_user_id, c.department_id, c.tags, c.revision,
             c.last_message_at, c.last_preview, c.last_inbound_at, c.last_outbound_at, ch.kind AS channel, ch.is_simulated,
-            ct.first_name, ct.last_name, ct.company, ci.original_value AS phone, d.name AS department_name, u.name AS assignee_name,
-            ${unread}::int AS unread
+            ct.first_name, ct.last_name, ct.company, ci.original_value AS phone, d.name AS department_name, u.name AS assignee_name
      FROM conversations c JOIN contacts ct ON ct.id=c.contact_id JOIN channels ch ON ch.id=c.channel_id
      LEFT JOIN contact_identities ci ON ci.id=c.contact_identity_id LEFT JOIN departments d ON d.id=c.department_id
      LEFT JOIN users u ON u.id=c.assignee_user_id LEFT JOIN conversation_reads cr ON cr.conversation_id=c.id AND cr.user_id=$2
-     WHERE ${where.join(' AND ')} ORDER BY c.last_message_at DESC NULLS LAST LIMIT $${params.length}`, params);
+     WHERE ${where.join(' AND ')} ORDER BY c.last_message_at DESC NULLS LAST LIMIT $${params.length}) x
+     ORDER BY x.last_message_at DESC NULLS LAST`, params);
   return r.rows;
 }
 
-export async function getThread(a: Actor, conversationId: string) {
+export const THREAD_PAGE = 200;
+/** Newest `limit` messages (oldest-first), plus hasMore. `beforeSeq` pages backwards: messages strictly older than that message. */
+export async function getThread(a: Actor, conversationId: string, opts: { beforeSeq?: number; limit?: number } = {}) {
+  const limit = Math.min(Math.max(opts.limit ?? THREAD_PAGE, 1), 1000);
   await requireConversation(pool, a, conversationId);
   const conv = (await pool.query(
     `SELECT c.*, ch.is_simulated, ch.provider, ch.address AS channel_address, trim(coalesce(ct.first_name,'')||' '||coalesce(ct.last_name,'')) AS contact_name FROM conversations c JOIN channels ch ON ch.id=c.channel_id JOIN contacts ct ON ct.id=c.contact_id WHERE c.id=$1`, [conversationId])).rows[0];
-  const messages = (await pool.query(
+  const rows = (await pool.query(
     `SELECT m.id, m.seq, m.direction, m.sender_type, m.sender_user_id, u.name AS sender_name, m.purpose, m.body, m.status, m.status_detail, m.created_at, m.source_ts, m.imported_batch_id,
        COALESCE((SELECT json_agg(json_build_object('id', a.id, 'filename', a.filename, 'content_type', a.content_type) ORDER BY a.created_at) FROM message_attachments ma JOIN media_assets a ON a.id=ma.media_id WHERE ma.message_id=m.id), '[]'::json) AS attachments
-     FROM messages m LEFT JOIN users u ON u.id=m.sender_user_id WHERE m.conversation_id=$1 ORDER BY m.created_at, m.seq`, [conversationId])).rows;
+     FROM messages m LEFT JOIN users u ON u.id=m.sender_user_id WHERE m.conversation_id=$1 ${opts.beforeSeq ? 'AND (m.created_at, m.seq) < (SELECT created_at, seq FROM messages WHERE seq=$3 AND conversation_id=$1)' : ''} ORDER BY m.created_at DESC, m.seq DESC LIMIT $2`,
+    opts.beforeSeq ? [conversationId, limit + 1, opts.beforeSeq] : [conversationId, limit + 1])).rows;
+  const hasMore = rows.length > limit; const messages = rows.slice(0, limit).reverse();
   const notes = (await pool.query(
     `SELECT n.id, n.body, n.created_at, u.name AS author_name FROM notes n LEFT JOIN users u ON u.id=n.author_user_id WHERE n.contact_id=$1 ORDER BY n.created_at DESC`, [conv.contact_id])).rows;
-  return { conversation: conv, messages, notes };
+  return { conversation: conv, messages, notes, hasMore };
 }
 
 async function lockConv(c: PoolClient, a: Actor, id: string) {

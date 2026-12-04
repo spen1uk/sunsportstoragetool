@@ -49,7 +49,8 @@ export async function listContacts(a: Actor, q: { search?: string; tag?: string;
     where.push(`(NOT EXISTS (SELECT 1 FROM conversations x WHERE x.contact_id=ct.id) OR EXISTS (SELECT 1 FROM conversations cv WHERE cv.contact_id=ct.id AND ${v.sql}))`);
   }
   if (q.search) { params.push(`%${q.search}%`); const i = params.length;
-    where.push(`(ct.first_name ILIKE $${i} OR ct.last_name ILIKE $${i} OR ct.company ILIKE $${i} OR ct.email ILIKE $${i} OR EXISTS (SELECT 1 FROM contact_identities ci WHERE ci.contact_id=ct.id AND (ci.original_value ILIKE $${i} OR ci.normalized ILIKE $${i})))`); }
+    where.push(`ct.id IN (SELECT id FROM contacts WHERE workspace_id=$1 AND (first_name ILIKE $${i} OR last_name ILIKE $${i} OR company ILIKE $${i} OR email ILIKE $${i})
+      UNION SELECT contact_id FROM contact_identities WHERE workspace_id=$1 AND (original_value ILIKE $${i} OR normalized ILIKE $${i}))`); }
   if (q.tag) { params.push(q.tag); where.push(`$${params.length} = ANY(ct.tags)`); }
   params.push(Math.min(q.limit ?? 100, 500));
   return (await pool.query(

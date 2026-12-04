@@ -114,7 +114,10 @@ function Thread({ id, ptick, tz, compose, onComposeUsed, tick, typing, onBack, o
   const keyRef = useRef(uuid());
   useEffect(() => { if (compose) { setDraft(compose.body); setPackageId(compose.packageId || null); setFiles([]); onComposeUsed?.(); } }, [compose]);
   const endRef = useRef<HTMLDivElement>(null); const typingTimer = useRef<number>(0);
-  const load = useCallback(() => get(`/api/conversations/${id}`).then((d) => { setData(d); post(`/api/conversations/${id}/read`).catch(() => {}); }).catch((e) => setLoadErr(e.message)), [id]);
+  const [older, setOlder] = useState<any[]>([]); const [moreBefore, setMoreBefore] = useState<boolean | null>(null);
+  useEffect(() => { setOlder([]); setMoreBefore(null); }, [id]);
+  const loadEarlier = async (firstSeq: number) => { const d = await get(`/api/conversations/${id}?before=${firstSeq}`); setOlder((o) => [...d.messages, ...o]); setMoreBefore(d.hasMore); };
+  const load = useCallback(() => get(`/api/conversations/${id}`).then((d) => { setData(d); setMoreBefore((m) => (m === null ? d.hasMore : m)); post(`/api/conversations/${id}/read`).catch(() => {}); }).catch((e) => setLoadErr(e.message)), [id]);
   const loadDrafts = useCallback(() => get(`/api/conversations/${id}/assistant-drafts`).then(setADrafts).catch(() => setADrafts([])), [id]);
   const loadSched = useCallback(() => get(`/api/conversations/${id}/scheduled`).then(setSched).catch(() => {}), [id]);
   useEffect(() => { load(); loadSched(); loadDrafts(); }, [load, loadSched, loadDrafts, tick]);
@@ -143,7 +146,8 @@ function Thread({ id, ptick, tz, compose, onComposeUsed, tick, typing, onBack, o
       {c.is_simulated && <div className="banner">DEMO conversation — messages here never leave Relay.</div>}
       <div className="msgs" role="log" aria-live="polite">
         {data.messages.length === 0 && <p className="muted pad">No messages yet. Write the first one below.</p>}
-        {data.messages.map((m: any) => (
+        {(moreBefore ?? data.hasMore) && <button className="linkbtn" style={{ alignSelf: 'center' }} onClick={() => loadEarlier((older[0] ?? data.messages[0]).seq)}>Load earlier messages</button>}
+        {[...older, ...data.messages].map((m: any) => (
           <div key={m.id} className={`bubble ${m.direction}`}>
             <div className="meta">{m.direction === 'inbound' ? 'Customer' : m.sender_type === 'staff' ? (m.sender_name ?? 'Staff') : m.sender_type === 'sandra' ? 'Sandra' : m.sender_type === 'automation' ? 'Automation' : 'System'}{m.purpose !== 'conversational' ? ` · ${m.purpose}` : ''} · {fmtTime(m.created_at)}{m.imported_batch_id ? ' · imported history' : ''}</div>
             <div className="text">{m.body}</div>

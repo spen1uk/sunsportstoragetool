@@ -61,7 +61,7 @@ async function main() {
 
   const randConv = async () => (await pool.query(`SELECT id FROM conversations WHERE workspace_id=$1 ORDER BY random() LIMIT 1`, [ws])).rows[0].id as string;
   const randContact = async () => (await pool.query(`SELECT id FROM contacts WHERE workspace_id=$1 ORDER BY random() LIMIT 1`, [ws])).rows[0].id as string;
-  const bench = async (name: string, path: () => Promise<string> | string, n: number, conc: number) => {
+  const bench = async (name: string, path: string | (() => Promise<string> | string), n: number, conc: number) => {
     const lat: number[] = []; let bad = 0, bytes = 0; const t0 = performance.now(); let next = 0;
     const paths = await Promise.all(Array.from({ length: n }, async () => (typeof path === "function" ? path() : path)));
     await Promise.all(Array.from({ length: conc }, async () => { while (next < n) { const i = next++; const a = performance.now(); const r = await get(paths[i]); lat.push(performance.now() - a); bytes = Math.max(bytes, r.bytes); if (r.status !== 200) bad++; } }));
