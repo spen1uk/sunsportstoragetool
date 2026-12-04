@@ -35,11 +35,17 @@ const NAV: { key: string; label: string; icon: string; setup?: { phase: string; 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [tab, setTab] = useState('inbox');
-  const [focus, setFocus] = useState<string | null>(null);
+  // Opened from a push notification: /?c=<conversationId> (or a message from the service worker when a window is already open).
+  const [focus, setFocus] = useState<string | null>(() => { const c = new URLSearchParams(window.location.search).get('c'); if (c) window.history.replaceState(null, '', '/'); return c; });
   const [compose, setCompose] = useState<{ conversationId: string; body: string; mediaIds: string[]; packageId: string } | null>(null);
   const [chatFocus, setChatFocus] = useState<string | null>(null);
   const refresh = useCallback(() => get<Me>('/api/me').then(setMe).catch(() => setMe(null)), []);
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => { if (e.data?.type === 'open-conversation' && typeof e.data.id === 'string') { setFocus(e.data.id); setTab('inbox'); } };
+    navigator.serviceWorker.addEventListener('message', onMsg); return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
   if (me === undefined) return <div className="center muted">Loading…</div>;
   if (me === null) return <Login onDone={refresh} />;
   const cur = NAV.find((n) => n.key === tab)!;
@@ -92,7 +98,7 @@ function Bell({ me, onOpen, onOpenChannel }: { me: Me; onOpen: (conversationId: 
   return (
     <div className="bell right"><button onClick={() => { setOpen(!open); if (!open) post('/api/notifications/read').then(load); }} aria-label={`Notifications, ${d.unread} unread`}>🔔{d.unread > 0 && <span className="chip count">{d.unread}</span>}</button>
       {open && <div className="popover drop">{d.items.length === 0 ? <p className="muted small pad">Nothing yet.</p> : d.items.map((n) => <button key={n.id} className="row" onClick={() => { setOpen(false); if (n.conversation_id) onOpen(n.conversation_id); else if (n.type === 'mention' && n.ref_id) onOpenChannel(n.ref_id); }}><span className={n.read_at ? '' : 'unreadtext'}>{n.title}</span><span className="small muted">{new Date(n.created_at).toLocaleString()}</span></button>)}
-        <p className="small muted pad">In-app only. Phone/desktop push notifications are not built yet.</p></div>}
+        <p className="small muted pad">Want these on your phone or desktop? Settings → Notifications on this device.</p></div>}
     </div>
   );
 }

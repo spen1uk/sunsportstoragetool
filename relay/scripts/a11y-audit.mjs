@@ -1,3 +1,4 @@
+/* global document, innerWidth, console, process, window */
 /**
  * Accessibility audit: loads every screen in light, dark and phone layouts and runs axe-core (WCAG 2.0/2.1 A+AA plus best practices).
  * Usage (needs a running Relay with the DEMO login and Playwright's chromium):

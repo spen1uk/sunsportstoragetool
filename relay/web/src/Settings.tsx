@@ -12,6 +12,7 @@ export function Settings({ me }: { me: Me }) {
     <div className="page">
       <h2>Settings</h2>
       <p className="muted small">Timezone: {me.workspace.timezone} (default). Channels: {me.channels.map((c) => `${c.provider} ${c.address}${c.is_simulated ? ' (DEMO)' : ''}${c.is_live_enabled ? ' [live enabled]' : ' [live sending off]'}`).join('; ') || 'none'}</p>
+      <PushCard />
       <BusinessFacts editable={mgr} />
       <HoursAndAutoResponse editable={mgr} />
       <Templates mgr={mgr} />
@@ -74,6 +75,42 @@ function HoursAndAutoResponse({ editable }: { editable: boolean }) {
         <label>Min hours between closed notices<input type="number" min="1" disabled={!editable} value={ar.cadenceHours} onChange={(e) => setAr({ ...ar, cadenceHours: Number(e.target.value) })} /></label><label>Quiet hours start (0–23)<input type="number" min="0" max="23" disabled={!editable} value={ar.quietStartHour} onChange={(e) => setAr({ ...ar, quietStartHour: Number(e.target.value) })} /></label><label>Quiet hours end (0–23)<input type="number" min="0" max="23" disabled={!editable} value={ar.quietEndHour} onChange={(e) => setAr({ ...ar, quietEndHour: Number(e.target.value) })} /></label></div>
       <p className="small muted">Quiet hours apply to follow-ups, automations and marketing broadcasts (not to replying to a customer who just wrote). Start = end turns them off.</p>
       {editable && <div><button className="primary" onClick={async () => { setMsg(''); try { await put('/api/automation/settings', { hours: hours.filter((h) => !h.unset).length ? hours.map((h) => ({ weekday: h.weekday, closed: h.closed, open: h.closed ? null : h.open, close: h.closed ? null : h.close })) : undefined, holidays: hol, autoResponse: { ...ar, firstContactMessage: ar.firstContactMessage || null, afterHoursMessage: ar.afterHoursMessage || null, holidayMessage: ar.holidayMessage || null } }); setMsg('Saved.'); } catch (e: any) { setMsg(e.message); } }}>Save</button> <span className="small muted">{msg}</span></div>}
+    </section>
+  );
+}
+
+const b64ToBytes = (b: string) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const raw = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+
+/** Per-device notification setup. Each browser/phone you use must turn it on itself (the browser asks you for permission). */
+function PushCard() {
+  const [st, setSt] = useState<{ configured: boolean; publicKey: string | null; devices: number; showPreview: boolean } | null>(null);
+  const [here, setHere] = useState<boolean | null>(null); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const load = useCallback(async () => {
+    setSt(await get('/api/push/status'));
+    if (supported) { const reg = await navigator.serviceWorker.getRegistration(); setHere(!!(await reg?.pushManager.getSubscription())); }
+  }, [supported]);
+  useEffect(() => { load().catch(() => {}); }, [load]);
+  const run = async (f: () => Promise<void>) => { setBusy(true); setMsg(''); try { await f(); await load(); } catch (e: any) { setMsg(e.message || String(e)); } finally { setBusy(false); } };
+  const enable = () => run(async () => {
+    if (!st?.publicKey) throw new Error('Notifications are not set up on this server yet.');
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in your browser settings, then try again.');
+    const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register('/sw.js')); await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(st.publicKey) });
+    await post('/api/push/subscribe', sub.toJSON()); setMsg('Notifications are on for this device.');
+  });
+  const disable = () => run(async () => { const reg = await navigator.serviceWorker.getRegistration(); const sub = await reg?.pushManager.getSubscription(); if (sub) { await post('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); } setMsg('Notifications are off for this device.'); });
+  return (
+    <section className="card section"><h3>Notifications on this device</h3>
+      {!st ? <p className="muted small">Loading…</p> : !st.configured ? <p className="muted small">Push notifications are not set up on this server yet (the owner needs to add the notification keys). The 🔔 bell inside Relay still works.</p>
+        : !supported ? <p className="muted small">This browser can't receive push notifications. On an iPhone or iPad, add Relay to your Home Screen first (Share → Add to Home Screen), then open it from there.</p>
+        : <>
+          <p className="muted small">Get a notification on this device when a customer texts you, even when Relay isn't open. You'll be told about your own conversations, and new ones for your departments. Devices set up for you: {st.devices}.</p>
+          {here ? <button disabled={busy} onClick={disable}>Turn off for this device</button> : <button className="primary" disabled={busy} onClick={enable}>Turn on for this device</button>}{' '}
+          {here && <button disabled={busy} onClick={() => run(async () => { const r = await post('/api/push/test'); setMsg(r.sent ? 'Test sent — you should see it in a moment.' : 'The test could not be delivered.'); })}>Send a test</button>}
+          <label className="check"><input type="checkbox" checked={st.showPreview} onChange={(e) => run(async () => { await put('/api/push/prefs', { showPreview: e.target.checked }); })} /> Show the message text in the notification (off: only "New text from …")</label>
+        </>}
+      <p className="small muted" role="status">{msg}</p>
     </section>
   );
 }

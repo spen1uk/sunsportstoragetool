@@ -32,5 +32,7 @@ export const config = {
   testJobs: process.env.RELAY_TEST_JOBS === '1',
   // Twilio SMS. Credentials come from the environment (never the database). All optional: the adapter is registered only when the key pair is present.
   // authToken is needed only to VERIFY inbound webhooks (Twilio signs requests with the account auth token by default).
+  // Web push (VAPID). Off unless both keys are set. Generate with: npm run gen:vapid
+  vapid: { publicKey: process.env.VAPID_PUBLIC_KEY ?? '', privateKey: process.env.VAPID_PRIVATE_KEY ?? '', subject: process.env.VAPID_SUBJECT ?? '' },
   twilio: { accountSid: process.env.TWILIO_ACCOUNT_SID ?? '', apiKeySid: process.env.TWILIO_API_KEY_SID ?? '', apiKeySecret: process.env.TWILIO_API_KEY_SECRET ?? '', authToken: process.env.TWILIO_AUTH_TOKEN ?? '', apiBase: process.env.TWILIO_API_BASE ?? 'https://api.twilio.com' },
 };

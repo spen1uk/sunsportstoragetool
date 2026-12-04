@@ -15,6 +15,7 @@ import { config } from '../config.js';
 import { pool } from '../db/pool.js';
 import { pushEventsOnce } from '../domain/service-push.js';
 import { pruneServiceEvents } from '../domain/service-events.js';
+import { handlePushJob } from '../domain/push.js';
 import { prunePresence } from '../domain/presence.js';
 
 /** All background job handlers. Shared by the worker process and tests. */
@@ -32,6 +33,7 @@ export const handlers: Record<string, Handler> = {
   connection_scan: async () => { try { await scanConnections(); } finally { await scheduleConnectionScan(); } },
   webhook_delivery: async (j) => { await deliverOnce(j.payload.deliveryId); },
   payment_reconcile: async () => { try { await reconcileOpen(); } finally { await schedulePaymentReconcile(); } },
+  web_push: async (j) => { await handlePushJob(j.payload.notificationId); },
   service_event_push: async (j) => { await pushEventsOnce(j.payload.identityId); },
   // Crash-recovery drills only (RELAY_TEST_JOBS=1; refused in production): marks start, sleeps, marks completion.
   test_sleep: async (j) => {

@@ -2,10 +2,13 @@ import type { Db } from '../db/pool.js';
 import { pool } from '../db/pool.js';
 import { publish } from './events.js';
 import type { Actor } from './authz.js';
+import { enqueue } from './queue.js';
+import { pushEnabled } from './push.js';
 
 export async function notify(db: Db, n: { workspaceId: string; userIds: string[]; type: string; title: string; conversationId?: string | null; refId?: string | null }) {
   for (const uid of new Set(n.userIds)) {
-    await db.query(`INSERT INTO notifications (workspace_id, user_id, type, title, conversation_id, ref_id) VALUES ($1,$2,$3,$4,$5,$6)`, [n.workspaceId, uid, n.type, n.title, n.conversationId ?? null, n.refId ?? null]);
+    const ins = await db.query(`INSERT INTO notifications (workspace_id, user_id, type, title, conversation_id, ref_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [n.workspaceId, uid, n.type, n.title, n.conversationId ?? null, n.refId ?? null]);
+    if (pushEnabled()) await enqueue(db, 'web_push', { notificationId: ins.rows[0].id }, { workspaceId: n.workspaceId, dedupeKey: ins.rows[0].id, maxAttempts: 1 });
     await publish(db, n.workspaceId, 'notification', { userId: uid, type: n.type });
   }
 }
