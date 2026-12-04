@@ -126,3 +126,10 @@ Built: real first-time setup (`src/db/init.ts`, no demo data, refuses a second r
 ## Phase 9 — contact merge and bulk actions (done, tested)
 **Built**: reviewed, reversible contact merge (migration 011; candidate suggestions, conflict choices, stale-preview protection, most-restrictive consent rule, thread folding, undo with report), bulk actions with preview/token/apply on conversations (never sends, never gives to Sandra, per-item authorization, one audit entry), UI (Customers → Possible duplicates; Inbox → Select several…), docs/MERGE_AND_BULK.md. **Evidence**: 34 tests (merge 20, bulk 14) incl. concurrency, rollback-on-failure, undo fidelity, consent invariants; 6 mutation checks each fail the intended tests. Browser check desktop: no overflow/console errors.
 **Not built**: presence indicators; push notifications (need real devices); merging more than two at once.
+
+## Phase 10 additions (presence, accessibility, AI adapter, load test)
+- Presence indicators (who else is viewing a thread): built and tested (`test/presence.test.ts`).
+- Accessibility: axe-core audit of all screens (light/dark/phone) → 0 violations; NOT a certification, no screen-reader pass (`docs/ACCESSIBILITY.md`).
+- Anthropic summary adapter: built, off by default, tested with a fake client only; never called the live API (`docs/AI_DATA_SHARING.md`).
+- Load/capacity test: `scripts/load-test.ts`, results in `docs/LOAD_TEST.md` (20k customers / 405k messages, 0 failures; slow spots: unread filter, searches, unpaginated lists/threads).
+- Full suite at last run: 506 tests passing.
