@@ -9,6 +9,8 @@ import { pool } from '../db/pool.js';
 import { config } from '../config.js';
 import { type Actor, HttpError } from './authz.js';
 import { PRESENCE_SECONDS } from './presence.js';
+import { enqueue } from './queue.js';
+import { notificationHooks } from './notifications.js';
 
 export const pushEnabled = () => !!(config.vapid.publicKey && config.vapid.privateKey && /^(mailto:|https:\/\/)/.test(config.vapid.subject));
 
@@ -98,3 +100,8 @@ export async function sendTestPush(a: Actor) {
   if (r.sent + r.removed + r.failed === 0) throw new HttpError(409, 'no device is set up for notifications yet');
   return r;
 }
+
+// Every new in-app notification also queues a push (only when configured). Loaded by the server and the worker.
+notificationHooks.push(async (db, workspaceId, notificationId) => {
+  if (pushEnabled()) await enqueue(db, 'web_push', { notificationId }, { workspaceId, dedupeKey: notificationId, maxAttempts: 1 });
+});

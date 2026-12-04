@@ -2,13 +2,14 @@ import type { Db } from '../db/pool.js';
 import { pool } from '../db/pool.js';
 import { publish } from './events.js';
 import type { Actor } from './authz.js';
-import { enqueue } from './queue.js';
-import { pushEnabled } from './push.js';
+
+/** Extension point (web push registers here). Kept as a hook so notifications - and team chat, which uses it - never import the job queue or messaging pipeline. */
+export const notificationHooks: Array<(db: Db, workspaceId: string, notificationId: string) => Promise<void>> = [];
 
 export async function notify(db: Db, n: { workspaceId: string; userIds: string[]; type: string; title: string; conversationId?: string | null; refId?: string | null }) {
   for (const uid of new Set(n.userIds)) {
     const ins = await db.query(`INSERT INTO notifications (workspace_id, user_id, type, title, conversation_id, ref_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [n.workspaceId, uid, n.type, n.title, n.conversationId ?? null, n.refId ?? null]);
-    if (pushEnabled()) await enqueue(db, 'web_push', { notificationId: ins.rows[0].id }, { workspaceId: n.workspaceId, dedupeKey: ins.rows[0].id, maxAttempts: 1 });
+    for (const h of notificationHooks) await h(db, n.workspaceId, ins.rows[0].id);
     await publish(db, n.workspaceId, 'notification', { userId: uid, type: n.type });
   }
 }
