@@ -18,8 +18,19 @@ Dataset: 20,000 customers, 20,000 conversations, 405,000 messages (one 5,000-mes
 | Inbound texts ingested | 108/s serial, 466/s with 8 parallel | |
 | Outbound sends queued / worker drain | 1,054/s queued; worker ~83 jobs/s (simulator, no network) | |
 
+## After the performance pass (migrations 013-014, set-based search, paged threads) - same dataset, same machine
+| Operation | Before: 1 user p50 | After: 1 user p50 / p95 | After: 10 at once p50 / p95 |
+|---|---|---|---|
+| Inbox "unread only" | 402 ms | 137 / 154 ms | 354 / 469 ms |
+| Inbox text search | 195 ms | 12.5 / 14 ms | 41 / 53 ms |
+| Customer list | 115 ms | 2.9 / 4.4 ms | 12 / 15 ms |
+| Customer search | 298 ms | 3.8 / 6.7 ms | 12 / 17 ms |
+| Open the 5,000-message thread | 43 ms, 1.7 MB | 8 / 10 ms, 69 KB (latest 200; "Load earlier messages" for the rest) | 27 / 29 ms |
+| Duplicate-customer scan (owner/admin only) | 877 ms | 840 ms (unchanged) | - |
+Inbox lists, normal threads, ingest and send rates did not change materially. Zero failed requests. Root causes: no index on `contact_identities.contact_id` (found with EXPLAIN), `ILIKE '%x%'` scans with a subquery per row, an unread COUNT per row before filtering, and unpaged threads.
+
 ## What it means
-- Fine for this business: a few staff and a few hundred texts a day is far below every figure above.
-- Slow spots at 20k customers / 400k messages: unread-only filter, inbox/contact search (all scan or count per row; no pagination, lists return up to ~60 KB). Worth indexing/paginating before the history is imported; not urgent for day-one use.
-- A thread loads its whole history; 5,000 messages is 1.7 MB. Pagination ("load earlier") would fix this.
+- Comfortable for this business: staff-scale traffic is far below every figure above.
+- Remaining slow spots: unread-only (~0.14 s alone, ~0.35 s with 10 at once) and the duplicate scan (~0.85 s, rarely used). Both acceptable; unread-only could be fixed with a stored unread counter if it ever matters.
+- Inbox lists are capped at 100-200 rows with no "next page" yet.
 - Not measured: real network latency, real Twilio throughput/limits, the browser UI, SSE with many open tabs, a separate worker process, a smaller machine (e.g. an old MacBook). Numbers are not a production promise.
