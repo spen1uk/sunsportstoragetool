@@ -48,7 +48,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
   const app = Fastify({ logger: opts.logger || opts.logStream ? loggerOptions(opts.logStream) : false, bodyLimit: 1_000_000, trustProxy: typeof config.trustProxy === 'number' ? ((_addr: string, hop: number) => hop <= (config.trustProxy as number)) : config.trustProxy });
   await app.register(cookie);
   await app.register(multipart, { limits: { files: 1, fields: 10 } });
-  await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
+  await app.register(rateLimit, { global: true, max: Number(process.env.RELAY_RATE_LIMIT_MAX) || 600, timeWindow: '1 minute' });
 
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, ...(err.extra ?? {}) });
