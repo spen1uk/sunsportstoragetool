@@ -135,3 +135,8 @@ Built: real first-time setup (`src/db/init.ts`, no demo data, refuses a second r
 - Full suite at last run: 506 tests passing.
 - Performance pass after the load test: migrations 013-014 (trigram + partial + identity indexes), set-based inbox/customer search, cheap unread filter, paged threads ("Load earlier messages"). Numbers in `docs/LOAD_TEST.md`.
 - Web push notifications: server + service worker + Settings card built, 24 tests (offline; real encryption/VAPID, faked network). NOT tested on a real device. `docs/PUSH.md`.
+
+## Latest additions (browser-verified)
+- Conversation + customer tags with inbox tag filter; editable customer boats (add/confirm/remove, audited); team-chat file attachments in the UI; paged inbox and threads; push muting by category and quiet hours.
+- `scripts/ui-smoke.mjs` drives these screens in headless Chromium against a seeded server: 10/10 checks pass (the only console 401 is the expected pre-login session check).
+- Still unverified in the real world: real inbound text, push on a real device, live AI summaries, Ubuntu/Docker installers on real hosts.
