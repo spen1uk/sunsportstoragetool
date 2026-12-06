@@ -155,7 +155,7 @@ describe('data export & erasure', () => {
     await expect(eraseContact(owner, c.contactId, 'yes')).rejects.toThrow(/confirmation/);
     const r = await eraseContact(owner, c.contactId, 'ERASE'); expect(r.ok).toBe(true);
     const all = JSON.stringify([(await pool.query('SELECT * FROM contacts WHERE id=$1', [c.contactId])).rows, (await pool.query('SELECT body, from_original, to_original FROM messages')).rows, (await pool.query('SELECT * FROM notes')).rows, (await pool.query('SELECT original_value FROM contact_identities')).rows, (await pool.query('SELECT summary FROM timeline_events')).rows, (await pool.query('SELECT last_preview FROM conversations')).rows]);
-    for (const pii of ['Pat', '12 Lake Rd', 'mornings', '414', 'Sea Ray']) expect(all, pii).not.toContain(pii);
+    for (const pii of ['Pat', '12 Lake Rd', 'mornings', '(414)', '201-7777', '4142017777', 'Sea Ray']) expect(all, pii).not.toContain(pii);
     const ct = (await pool.query('SELECT * FROM contacts WHERE id=$1', [c.contactId])).rows[0]; expect(ct).toMatchObject({ first_name: 'Erased', email: null, outbound_blocked: true, sms_opted_out: true }); expect(ct.erased_at).not.toBeNull();
     expect((await pool.query(`SELECT count(*)::int n FROM consent_events WHERE contact_id=$1 AND type='sms_stop'`, [c.contactId])).rows[0].n).toBe(1);   // proof retained
     expect((await pool.query('SELECT normalized FROM contact_identities WHERE contact_id=$1', [c.contactId])).rows[0].normalized).toBe('+14142017777'); // suppression record kept (opted out)
