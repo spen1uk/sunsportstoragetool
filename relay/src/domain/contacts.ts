@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { pool, tx } from '../db/pool.js';
 import { normalizePhone } from './phone.js';
 import { recordConsent } from './consent.js';
@@ -79,11 +80,43 @@ export async function updateContact(a: Actor, id: string, patch: Partial<Contact
   await publish(pool, a.workspaceId, 'contact.updated', { contactId: id });
 }
 
-export async function addBoat(a: Actor, contactId: string, b: { relation: 'owned' | 'interested' | 'trade_in'; year?: number; make?: string; model?: string; hullId?: string; provenance?: string; confirmed?: boolean; notes?: string }) {
+const BoatFields = z.object({
+  relation: z.enum(['owned', 'interested', 'trade_in']), year: z.number().int().min(1900).max(2100).nullable().optional(),
+  make: z.string().trim().max(80).nullable().optional(), model: z.string().trim().max(80).nullable().optional(), hullId: z.string().trim().max(40).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(), confirmed: z.boolean().optional(), provenance: z.enum(['staff_entered', 'customer_stated', 'inferred', 'imported']).optional(),
+});
+export type BoatInput = z.input<typeof BoatFields>;
+const nz = (v: string | null | undefined) => (v === undefined ? undefined : v === null || v === '' ? null : v);
+
+export async function addBoat(a: Actor, contactId: string, input: BoatInput) {
   if (!(await canSeeContact(pool, a, contactId))) throw new HttpError(404, 'contact not found');
+  const b = BoatFields.parse(input);
+  if (!b.year && !b.make && !b.model && !b.hullId) throw new HttpError(400, 'enter at least a year, make, model or hull ID');
   const r = await pool.query(`INSERT INTO customer_boats (workspace_id, contact_id, relation, year, make, model, hull_id, provenance, confirmed, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,'staff_entered'),COALESCE($9,false),$10) RETURNING id`,
-    [a.workspaceId, contactId, b.relation, b.year ?? null, b.make ?? null, b.model ?? null, b.hullId ?? null, b.provenance ?? null, b.confirmed ?? null, b.notes ?? null]);
+    [a.workspaceId, contactId, b.relation, b.year ?? null, nz(b.make) ?? null, nz(b.model) ?? null, nz(b.hullId) ?? null, b.provenance ?? null, b.confirmed ?? null, nz(b.notes) ?? null]);
+  await audit(pool, { workspaceId: a.workspaceId, actorUserId: a.userId, action: 'boat.add', targetType: 'contact', targetId: contactId, meta: { boatId: r.rows[0].id } });
   return r.rows[0].id as string;
+}
+
+/** Partial update (only fields sent change). Staff corrections mark the boat as staff-entered. */
+export async function updateBoat(a: Actor, contactId: string, boatId: string, input: Partial<BoatInput>) {
+  if (!(await canSeeContact(pool, a, contactId))) throw new HttpError(404, 'contact not found');
+  const b = BoatFields.partial().parse(input);
+  const cur = (await pool.query('SELECT * FROM customer_boats WHERE id=$1 AND contact_id=$2', [boatId, contactId])).rows[0];
+  if (!cur) throw new HttpError(404, 'boat not found');
+  const next = { relation: b.relation ?? cur.relation, year: b.year === undefined ? cur.year : b.year, make: b.make === undefined ? cur.make : nz(b.make), model: b.model === undefined ? cur.model : nz(b.model),
+    hull: b.hullId === undefined ? cur.hull_id : nz(b.hullId), notes: b.notes === undefined ? cur.notes : nz(b.notes), confirmed: b.confirmed ?? cur.confirmed };
+  if (!next.year && !next.make && !next.model && !next.hull) throw new HttpError(400, 'a boat needs at least a year, make, model or hull ID');
+  await pool.query(`UPDATE customer_boats SET relation=$3, year=$4, make=$5, model=$6, hull_id=$7, notes=$8, confirmed=$9, provenance=CASE WHEN $10 THEN 'staff_entered' ELSE provenance END WHERE id=$1 AND contact_id=$2`,
+    [boatId, contactId, next.relation, next.year, next.make, next.model, next.hull, next.notes, next.confirmed, b.confirmed === undefined || Object.keys(b).length > 1]);
+  await audit(pool, { workspaceId: a.workspaceId, actorUserId: a.userId, action: 'boat.update', targetType: 'contact', targetId: contactId, meta: { boatId, fields: Object.keys(b) } });
+}
+
+export async function removeBoat(a: Actor, contactId: string, boatId: string) {
+  if (!(await canSeeContact(pool, a, contactId))) throw new HttpError(404, 'contact not found');
+  const r = await pool.query('DELETE FROM customer_boats WHERE id=$1 AND contact_id=$2', [boatId, contactId]);
+  if (!r.rowCount) throw new HttpError(404, 'boat not found');
+  await audit(pool, { workspaceId: a.workspaceId, actorUserId: a.userId, action: 'boat.remove', targetType: 'contact', targetId: contactId, meta: { boatId } });
 }
 
 /** Staff-initiated restriction/consent changes (manager+ for blocks; any staff may set do-not-text/opt-out on a customer's request). */

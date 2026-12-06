@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { get, post, patch, fmtTime, nameOf } from './api';
+import { api, get, post, patch, fmtTime, nameOf } from './api';
 import type { Me } from './App';
 import { Duplicates } from './Merge';
 
@@ -66,8 +66,7 @@ export function ContactCard({ id, me, onBack, onChange }: { id: string; me: Me; 
         {c.marketing_status !== 'opt_in' && <button onClick={() => consent('marketing_opt_in')}>Record marketing opt-in…</button>}
         {me.user.role !== 'staff' && (c.outbound_blocked ? <button onClick={() => consent('outbound_unblock')}>Unblock outbound</button> : <button onClick={() => consent('outbound_block')}>Block outbound</button>)}
       </div>
-      <h3>Boats</h3>
-      {d.boats.length === 0 ? <p className="muted">None recorded.</p> : <ul>{d.boats.map((b: any) => <li key={b.id}>{b.relation}: {[b.year, b.make, b.model].filter(Boolean).join(' ')} <span className="muted small">({b.provenance}{b.confirmed ? ', confirmed' : ', unconfirmed'})</span></li>)}</ul>}
+      <Boats contactId={id} boats={d.boats} reload={() => { load(); onChange?.(); }} />
       <h3>Timeline</h3>
       {d.timeline.length === 0 ? <p className="muted">No activity yet.</p> : <ul className="tl">{d.timeline.map((t: any, i: number) => <li key={i}><span className="muted small">{fmtTime(t.occurred_at)}</span> {t.summary}</li>)}</ul>}
     </div>
@@ -87,5 +86,33 @@ export function TagEditor({ tags, onAdd, onRemove, label }: { tags: string[]; on
       </form>
       {err && <p className="error small" role="alert">{err}</p>}
     </div>
+  );
+}
+
+const REL: Record<string, string> = { owned: 'Owns', interested: 'Interested in', trade_in: 'Trade-in' };
+function Boats({ contactId, boats, reload }: { contactId: string; boats: any[]; reload: () => void }) {
+  const blank = { relation: 'interested', year: '', make: '', model: '', hullId: '', notes: '' };
+  const [f, setF] = useState(blank); const [err, setErr] = useState(''); const [open, setOpen] = useState(false);
+  const run = async (fn: () => Promise<unknown>) => { setErr(''); try { await fn(); reload(); } catch (e: any) { setErr(e.message); } };
+  const body = () => ({ relation: f.relation, year: f.year ? Number(f.year) : undefined, make: f.make || undefined, model: f.model || undefined, hullId: f.hullId || undefined, notes: f.notes || undefined });
+  return (
+    <>
+      <h3>Boats</h3>
+      {boats.length === 0 ? <p className="muted">None recorded.</p> : <ul>{boats.map((b: any) => (
+        <li key={b.id}>{REL[b.relation] ?? b.relation}: {[b.year, b.make, b.model].filter(Boolean).join(' ') || 'boat'}{b.hull_id ? ` · HIN ${b.hull_id}` : ''} <span className="muted small">({b.provenance.replaceAll('_', ' ')}, {b.confirmed ? 'confirmed' : 'unconfirmed'})</span>{b.notes && <span className="muted small"> — {b.notes}</span>}{' '}
+          <button className="linkbtn" onClick={() => run(() => patch(`/api/contacts/${contactId}/boats/${b.id}`, { confirmed: !b.confirmed }))}>{b.confirmed ? 'Mark unconfirmed' : 'Confirm'}</button>{' · '}
+          <button className="linkbtn" onClick={() => { if (window.confirm('Remove this boat from the customer?')) run(() => api('DELETE', `/api/contacts/${contactId}/boats/${b.id}`)); }}>Remove</button></li>))}</ul>}
+      {!open ? <button onClick={() => setOpen(true)}>Add a boat…</button> : (
+        <form className="formgrid" onSubmit={(e) => { e.preventDefault(); run(async () => { await post(`/api/contacts/${contactId}/boats`, body()); setF(blank); setOpen(false); }); }}>
+          <label>Relation<select value={f.relation} onChange={(e) => setF({ ...f, relation: e.target.value })}>{Object.entries(REL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Year<input inputMode="numeric" maxLength={4} value={f.year} onChange={(e) => setF({ ...f, year: e.target.value.replace(/\D/g, '') })} /></label>
+          <label>Make<input maxLength={80} value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })} /></label>
+          <label>Model<input maxLength={80} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} /></label>
+          <label>Hull ID (HIN)<input maxLength={40} value={f.hullId} onChange={(e) => setF({ ...f, hullId: e.target.value })} /></label>
+          <label>Notes<input maxLength={500} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+          <div className="btns"><button className="primary" type="submit">Save boat</button> <button type="button" onClick={() => { setOpen(false); setF(blank); }}>Cancel</button></div>
+        </form>)}
+      {err && <p className="error small" role="alert">{err}</p>}
+    </>
   );
 }

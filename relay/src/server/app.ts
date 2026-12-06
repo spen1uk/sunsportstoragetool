@@ -179,7 +179,10 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
   app.post('/api/contacts', async (req) => ({ id: await contacts.createContact(A(req), z.object({ firstName: z.string().optional(), lastName: z.string().optional(), company: z.string().optional(), email: z.string().email().optional(), phone: z.string().optional(), secondaryPhone: z.string().optional(), tags: z.array(z.string()).optional() }).parse(req.body)) }));
   app.get('/api/contacts/:id', async (req) => contacts.getContact(A(req), idParam(req)));
   app.patch('/api/contacts/:id', async (req) => { await contacts.updateContact(A(req), idParam(req), z.object({ firstName: z.string().optional(), lastName: z.string().optional(), company: z.string().optional(), email: z.string().email().optional(), tags: z.array(z.string().trim().min(1).max(40)).max(20).optional() }).parse(req.body)); return { ok: true }; });
-  app.post('/api/contacts/:id/boats', async (req) => ({ id: await contacts.addBoat(A(req), idParam(req), z.object({ relation: z.enum(['owned', 'interested', 'trade_in']), year: z.number().int().optional(), make: z.string().optional(), model: z.string().optional(), hullId: z.string().optional(), notes: z.string().optional() }).parse(req.body)) }));
+  app.post('/api/contacts/:id/boats', async (req) => ({ id: await contacts.addBoat(A(req), idParam(req), req.body as never) }));
+  const boatId = (req: FastifyRequest) => z.string().uuid().parse((req.params as any).boatId);
+  app.patch('/api/contacts/:id/boats/:boatId', async (req) => { await contacts.updateBoat(A(req), idParam(req), boatId(req), (req.body ?? {}) as never); return { ok: true }; });
+  app.delete('/api/contacts/:id/boats/:boatId', async (req) => { await contacts.removeBoat(A(req), idParam(req), boatId(req)); return { ok: true }; });
   app.post('/api/contacts/:id/consent', async (req) => {
     const b = z.object({ type: z.enum(['sms_stop', 'sms_start', 'marketing_opt_in', 'marketing_opt_out', 'inbound_block', 'inbound_unblock', 'outbound_block', 'outbound_unblock', 'do_not_text_set', 'do_not_text_clear', 'do_not_email_set', 'do_not_email_clear']), evidence: z.string().max(500).optional() }).parse(req.body);
     await contacts.changeConsent(A(req), idParam(req), b.type, b.evidence); return { ok: true };
