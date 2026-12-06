@@ -10,7 +10,7 @@ export const HANDLING_MODES = ['human', 'sandra', 'draft_only', 'paused'] as con
 /** Allowed manual responsibility corrections (authorized staff). 'closed' is only reachable via close/reopen to keep status in sync. */
 const MANUAL_RESPONSIBILITY = new Set(['needs_our_reply', 'waiting_on_customer', 'waiting_on_staff']);
 
-export async function listConversations(a: Actor, q: { status?: string; responsibility?: string; assignee?: string; department?: string; search?: string; unreadOnly?: boolean; limit?: number; before?: string }) {
+export async function listConversations(a: Actor, q: { status?: string; responsibility?: string; assignee?: string; department?: string; search?: string; unreadOnly?: boolean; limit?: number; before?: string; tag?: string }) {
   const params: unknown[] = [a.workspaceId, a.userId];
   const where: string[] = ['c.workspace_id=$1'];
   const v = visibilitySql(a, 'c', 3); params.push(...v.params); where.push(v.sql);
@@ -21,6 +21,7 @@ export async function listConversations(a: Actor, q: { status?: string; responsi
   else if (q.assignee === 'unassigned') where.push('c.assignee_user_id IS NULL');
   else if (q.assignee) add('c.assignee_user_id=?', q.assignee);
   if (q.department) add('c.department_id=?', q.department);
+  if (q.tag) add('? = ANY(c.tags)', q.tag);
   if (q.search) {
     params.push(`%${q.search}%`);
     const i = params.length;
@@ -166,6 +167,28 @@ export async function setDepartment(a: Actor, conversationId: string, department
     await c.query('UPDATE conversations SET department_id=$2 WHERE id=$1', [conversationId, departmentId]);
     await timeline(c, a, conv, 'assignment', 'Department changed');
     await publish(c, a.workspaceId, 'conversation.updated', { conversationId });
+  });
+}
+
+export const MAX_TAGS = 20;
+export const cleanTag = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 40);
+/** Add and/or remove tags on a conversation. Tags are labels only: they never change who owes the next move and never bump the send fence. */
+export async function updateTags(a: Actor, conversationId: string, change: { add?: string; remove?: string }) {
+  return tx(async (c) => {
+    const conv = await lockConv(c, a, conversationId);
+    const original: string[] = conv.tags ?? [];
+    let tags: string[] = original;
+    if (change.remove) { const r = cleanTag(change.remove).toLowerCase(); tags = tags.filter((t) => t.toLowerCase() !== r); }
+    if (change.add) {
+      const t = cleanTag(change.add);
+      if (!t) throw new HttpError(400, 'tag cannot be empty');
+      if (!tags.some((x) => x.toLowerCase() === t.toLowerCase())) { if (tags.length >= MAX_TAGS) throw new HttpError(400, `a conversation can have at most ${MAX_TAGS} tags`); tags = [...tags, t]; }
+    }
+    if (tags.length === original.length && tags.every((t, i) => t === original[i])) return tags;   // nothing changed: no write, no history entry
+    await c.query('UPDATE conversations SET tags=$2 WHERE id=$1', [conversationId, tags]);
+    await timeline(c, a, conv, 'tag', change.add ? `Tag added: ${cleanTag(change.add)}` : `Tag removed: ${cleanTag(change.remove ?? '')}`);
+    await publish(c, a.workspaceId, 'conversation.updated', { conversationId });
+    return tags;
   });
 }
 

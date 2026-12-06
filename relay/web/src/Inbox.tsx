@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fmtTime, get, nameOf, post, subscribe, uuid } from './api';
 import type { Me } from './App';
 import { BulkBar } from './Bulk';
-import { ContactCard } from './Customers';
+import { ContactCard, TagEditor } from './Customers';
 import { Attachment } from './Media';
 import { upload } from './api';
 import { SummaryBox } from './Summary';
@@ -19,7 +19,7 @@ const REASON: Record<string, string> = { package_price_changed: 'a price changed
 type Compose = { conversationId: string; body: string; mediaIds: string[]; packageId: string };
 export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: Me; focus?: string | null; compose?: Compose | null; onComposeUsed?: () => void; onOpenTeam?: (channelId: string) => void }) {
   const [list, setList] = useState<any[] | null>(null);
-  const [filters, setFilters] = useState({ status: 'open', responsibility: '', assignee: '', search: '', unread: false });
+  const [filters, setFilters] = useState({ status: 'open', responsibility: '', assignee: '', search: '', unread: false, tag: '' });
   const [sel, setSel] = useState<string | null>(focus ?? null);
   const [panel, setPanel] = useState<'list' | 'thread' | 'info'>(focus ? 'thread' : 'list');
   const [typing, setTyping] = useState<Record<string, { name: string; at: number }>>({});
@@ -31,14 +31,14 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
 
   const loadList = useCallback(() => {
     const q = new URLSearchParams(); if (filters.status) q.set('status', filters.status); if (filters.responsibility) q.set('responsibility', filters.responsibility);
-    if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1');
+    if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1'); if (filters.tag) q.set('tag', filters.tag);
     get('/api/conversations?' + q).then((r) => { setList(r); setHasMore(r.length >= PAGE); }).catch(() => setList([]));
   }, [filters]);
   useEffect(() => { setMore([]); setMoreHasMore(null); }, [filters]);
   const loadMore = async () => {
     const all = [...(list ?? []), ...more]; const last = all[all.length - 1]; if (!last) return;
     const q = new URLSearchParams(); if (filters.status) q.set('status', filters.status); if (filters.responsibility) q.set('responsibility', filters.responsibility);
-    if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1'); q.set('before', last.id);
+    if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1'); if (filters.tag) q.set('tag', filters.tag); q.set('before', last.id);
     const r = await get('/api/conversations?' + q); setMore((m) => [...m, ...r]); setMoreHasMore(r.length >= PAGE);
   };
   useEffect(() => { const t = setTimeout(loadList, 150); return () => clearTimeout(t); }, [loadList]);
@@ -61,6 +61,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
             <select aria-label="Status" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="open">Open</option><option value="closed">Closed</option><option value="">All</option></select>
             <select aria-label="Responsibility" value={filters.responsibility} onChange={(e) => setFilters({ ...filters, responsibility: e.target.value })}><option value="">Any state</option>{Object.entries(RESP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <select aria-label="Assignee" value={filters.assignee} onChange={(e) => setFilters({ ...filters, assignee: e.target.value })}><option value="">Anyone</option><option value="me">Mine</option><option value="unassigned">Unassigned</option></select>
+            <input aria-label="Filter by tag" placeholder="Tag…" size={8} value={filters.tag} onChange={(e) => setFilters({ ...filters, tag: e.target.value })} />
             <label className="inline"><input type="checkbox" checked={filters.unread} onChange={(e) => setFilters({ ...filters, unread: e.target.checked })} /> Unread</label>
           </div>
         </div>
@@ -75,6 +76,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
                 {c.unread > 0 && <span className="chip count">{c.unread}</span>}
                 <span className={`chip ${c.responsibility === 'needs_our_reply' ? 'warn' : ''}`}>{RESP[c.responsibility]}</span>
                 {c.department_name && <span className="chip">{c.department_name}</span>}
+                {(c.tags ?? []).slice(0, 3).map((t: string) => <span key={t} className="chip">#{t}</span>)}
                 <span className="chip">{c.assignee_name ?? 'Unassigned'}</span>
                 {counts[c.id] > 0 && <span className="chip info" title="Someone else is looking at this conversation right now">👁 {counts[c.id]}</span>}
                 {c.handling_mode !== 'human' && <span className="chip info">{MODE[c.handling_mode]}</span>}
@@ -220,6 +222,7 @@ function SideInfo({ id, me, onBack, onChanged, onOpenTeam }: { id: string; me: M
         {err && <p className="error" role="alert">{err}</p>}
         <p className="muted small">Sandra is not connected. Handling modes are recorded and enforced by the server for when she is.</p>
       </div>
+      <div className="pad"><h3>Conversation tags</h3><TagEditor label="Add a conversation tag" tags={c.tags ?? []} onAdd={async (t) => { await post(`/api/conversations/${id}/tags`, { add: t }); onChanged(); }} onRemove={async (t) => { await post(`/api/conversations/${id}/tags`, { remove: t }); onChanged(); }} /></div>
       <div className="pad"><h3>Internal notes</h3><p className="muted small">Only staff see notes. They can never be sent to the customer.</p>
         <form onSubmit={async (e) => { e.preventDefault(); if (note.trim()) { await act('notes', { body: note }); setNote(''); } }}><textarea rows={2} aria-label="New internal note" value={note} onChange={(e) => setNote(e.target.value)} /><button>Add note</button></form>
         <ul className="notes">{d.notes.map((n: any) => <li key={n.id}><span className="muted small">{n.author_name} · {fmtTime(n.created_at)}</span><br />{n.body}</li>)}</ul></div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { get, post, fmtTime, nameOf } from './api';
+import { get, post, patch, fmtTime, nameOf } from './api';
 import type { Me } from './App';
 import { Duplicates } from './Merge';
 
@@ -52,6 +52,8 @@ export function ContactCard({ id, me, onBack, onChange }: { id: string; me: Me; 
         {d.identities.map((i: any) => <div key={i.id}><dt>{i.kind}{i.is_primary ? ' (primary)' : ''}</dt><dd>{i.original_value}<span className="muted small"> → {i.normalized}</span></dd></div>)}
         {c.email && <div><dt>email</dt><dd>{c.email}</dd></div>}
       </dl>
+      <h3>Customer tags</h3>
+      <TagEditor label="Add a customer tag" tags={c.tags ?? []} onAdd={async (t) => { await patch(`/api/contacts/${id}`, { tags: [...(c.tags ?? []).filter((x: string) => x.toLowerCase() !== t.toLowerCase()), t].slice(0, 20) }); load(); onChange?.(); }} onRemove={async (t) => { await patch(`/api/contacts/${id}`, { tags: (c.tags ?? []).filter((x: string) => x !== t) }); load(); onChange?.(); }} />
       <h3>Communication status</h3>
       <div className="chips">
         <State on={c.sms_opted_out} label="SMS opt-out (STOP)" /><State on={c.do_not_text} label="Do not text" /><State on={c.outbound_blocked} label="Outbound blocked" /><State on={c.inbound_blocked} label="Inbound blocked" />
@@ -72,3 +74,18 @@ export function ContactCard({ id, me, onBack, onChange }: { id: string; me: Me; 
   );
 }
 const State = ({ on, label }: { on: boolean; label: string }) => <span className={`chip ${on ? 'bad' : 'ok'}`}>{label}: {on ? 'YES' : 'no'}</span>;
+
+/** Small editable list of tags. `onAdd`/`onRemove` do the saving; the parent reloads. */
+export function TagEditor({ tags, onAdd, onRemove, label }: { tags: string[]; onAdd: (t: string) => Promise<unknown>; onRemove: (t: string) => Promise<unknown>; label: string }) {
+  const [v, setV] = useState(''); const [err, setErr] = useState('');
+  const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); } catch (e: any) { setErr(e.message); } };
+  return (
+    <div className="tags">
+      <div className="chips">{tags.length === 0 && <span className="muted small">No tags.</span>}{tags.map((t) => <span key={t} className="chip">{t} <button className="linkbtn" aria-label={`Remove tag ${t}`} onClick={() => run(() => onRemove(t))}>×</button></span>)}</div>
+      <form onSubmit={(e) => { e.preventDefault(); const t = v.trim(); if (t) run(async () => { await onAdd(t); setV(''); }); }}>
+        <input aria-label={label} placeholder="Add a tag…" maxLength={40} value={v} onChange={(e) => setV(e.target.value)} /> <button type="submit">Add</button>
+      </form>
+      {err && <p className="error small" role="alert">{err}</p>}
+    </div>
+  );
+}

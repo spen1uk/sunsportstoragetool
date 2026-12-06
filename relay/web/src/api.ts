@@ -7,6 +7,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
 }
 export const get = <T = any>(u: string) => api<T>('GET', u);
 export const put = <T = any>(u: string, b?: unknown) => api<T>('PUT', u, b ?? {});
+export const patch = <T = any>(u: string, b?: unknown) => api<T>('PATCH', u, b ?? {});
 export const post = <T = any>(u: string, b?: unknown) => api<T>('POST', u, b ?? {});
 
 /** Subscribe to server-sent events; auto-reconnects (EventSource does this natively). */

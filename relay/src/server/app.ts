@@ -135,7 +135,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
 
   // ---------- conversations ----------
   app.get('/api/conversations', async (req) => {
-    const q = z.object({ status: z.enum(['open', 'closed']).optional(), responsibility: z.string().optional(), assignee: z.string().optional(), department: z.string().uuid().optional(), search: z.string().max(100).optional(), unread: z.string().optional(), before: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);
+    const q = z.object({ status: z.enum(['open', 'closed']).optional(), responsibility: z.string().optional(), assignee: z.string().optional(), department: z.string().uuid().optional(), tag: z.string().max(40).optional(), search: z.string().max(100).optional(), unread: z.string().optional(), before: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);
     return conv.listConversations(A(req), { ...q, unreadOnly: q.unread === '1' });
   });
   app.get('/api/conversations/:id', async (req) => {
@@ -161,6 +161,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
   post('responsibility', (a, id, b) => conv.setResponsibility(a, id, z.object({ state: z.string() }).parse(b).state));
   post('status', (a, id, b) => conv.setOpen(a, id, z.object({ open: z.boolean() }).parse(b).open));
   post('department', (a, id, b) => conv.setDepartment(a, id, z.object({ departmentId: z.string().uuid().nullable() }).parse(b).departmentId));
+  app.post('/api/conversations/:id/tags', async (req) => ({ tags: await conv.updateTags(A(req), idParam(req), z.object({ add: z.string().max(80).optional(), remove: z.string().max(80).optional() }).refine((b) => !!b.add !== !!b.remove, { message: 'send exactly one of add or remove' }).parse(req.body ?? {})) }));
   post('read', (a, id) => conv.markRead(a, id));
   post('notes', (a, id, b) => conv.addNote(a, id, z.object({ body: z.string().min(1).max(5000) }).parse(b).body));
   post('typing', async (a, id, b) => { await conv.getThread(a, id); await publish(pool, a.workspaceId, 'typing', { conversationId: id, userId: a.userId, name: a.name, typing: !!b.typing }); });
@@ -177,7 +178,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
   app.get('/api/contacts', async (req) => contacts.listContacts(A(req), z.object({ search: z.string().max(100).optional(), tag: z.string().optional() }).parse(req.query)));
   app.post('/api/contacts', async (req) => ({ id: await contacts.createContact(A(req), z.object({ firstName: z.string().optional(), lastName: z.string().optional(), company: z.string().optional(), email: z.string().email().optional(), phone: z.string().optional(), secondaryPhone: z.string().optional(), tags: z.array(z.string()).optional() }).parse(req.body)) }));
   app.get('/api/contacts/:id', async (req) => contacts.getContact(A(req), idParam(req)));
-  app.patch('/api/contacts/:id', async (req) => { await contacts.updateContact(A(req), idParam(req), z.object({ firstName: z.string().optional(), lastName: z.string().optional(), company: z.string().optional(), email: z.string().email().optional(), tags: z.array(z.string()).optional() }).parse(req.body)); return { ok: true }; });
+  app.patch('/api/contacts/:id', async (req) => { await contacts.updateContact(A(req), idParam(req), z.object({ firstName: z.string().optional(), lastName: z.string().optional(), company: z.string().optional(), email: z.string().email().optional(), tags: z.array(z.string().trim().min(1).max(40)).max(20).optional() }).parse(req.body)); return { ok: true }; });
   app.post('/api/contacts/:id/boats', async (req) => ({ id: await contacts.addBoat(A(req), idParam(req), z.object({ relation: z.enum(['owned', 'interested', 'trade_in']), year: z.number().int().optional(), make: z.string().optional(), model: z.string().optional(), hullId: z.string().optional(), notes: z.string().optional() }).parse(req.body)) }));
   app.post('/api/contacts/:id/consent', async (req) => {
     const b = z.object({ type: z.enum(['sms_stop', 'sms_start', 'marketing_opt_in', 'marketing_opt_out', 'inbound_block', 'inbound_unblock', 'outbound_block', 'outbound_unblock', 'do_not_text_set', 'do_not_text_clear', 'do_not_email_set', 'do_not_email_clear']), evidence: z.string().max(500).optional() }).parse(req.body);
