@@ -10,7 +10,7 @@ export const HANDLING_MODES = ['human', 'sandra', 'draft_only', 'paused'] as con
 /** Allowed manual responsibility corrections (authorized staff). 'closed' is only reachable via close/reopen to keep status in sync. */
 const MANUAL_RESPONSIBILITY = new Set(['needs_our_reply', 'waiting_on_customer', 'waiting_on_staff']);
 
-export async function listConversations(a: Actor, q: { status?: string; responsibility?: string; assignee?: string; department?: string; search?: string; unreadOnly?: boolean; limit?: number }) {
+export async function listConversations(a: Actor, q: { status?: string; responsibility?: string; assignee?: string; department?: string; search?: string; unreadOnly?: boolean; limit?: number; before?: string }) {
   const params: unknown[] = [a.workspaceId, a.userId];
   const where: string[] = ['c.workspace_id=$1'];
   const v = visibilitySql(a, 'c', 3); params.push(...v.params); where.push(v.sql);
@@ -33,6 +33,13 @@ export async function listConversations(a: Actor, q: { status?: string; responsi
   }
   // Filter with a cheap EXISTS (partial index); the exact unread COUNT is computed only for the rows actually returned.
   if (q.unreadOnly) where.push(`EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='inbound' AND m.imported_batch_id IS NULL AND m.seq > COALESCE(cr.last_read_seq,0))`);
+  // Keyset paging: rows strictly after the cursor conversation in (last_message_at DESC NULLS LAST, id DESC) order.
+  if (q.before) {
+    params.push(q.before); const b = params.length;
+    where.push(`EXISTS (SELECT 1 FROM conversations k WHERE k.id=$${b} AND k.workspace_id=$1 AND (
+      (k.last_message_at IS NOT NULL AND (c.last_message_at IS NULL OR c.last_message_at < k.last_message_at OR (c.last_message_at = k.last_message_at AND c.id < k.id)))
+      OR (k.last_message_at IS NULL AND c.last_message_at IS NULL AND c.id < k.id)))`);
+  }
   params.push(Math.min(q.limit ?? 100, 200));
   const r = await pool.query(
     `SELECT x.*, COALESCE((SELECT count(*) FROM messages m WHERE m.conversation_id=x.id AND m.direction='inbound' AND m.imported_batch_id IS NULL
@@ -43,8 +50,8 @@ export async function listConversations(a: Actor, q: { status?: string; responsi
      FROM conversations c JOIN contacts ct ON ct.id=c.contact_id JOIN channels ch ON ch.id=c.channel_id
      LEFT JOIN contact_identities ci ON ci.id=c.contact_identity_id LEFT JOIN departments d ON d.id=c.department_id
      LEFT JOIN users u ON u.id=c.assignee_user_id LEFT JOIN conversation_reads cr ON cr.conversation_id=c.id AND cr.user_id=$2
-     WHERE ${where.join(' AND ')} ORDER BY c.last_message_at DESC NULLS LAST LIMIT $${params.length}) x
-     ORDER BY x.last_message_at DESC NULLS LAST`, params);
+     WHERE ${where.join(' AND ')} ORDER BY c.last_message_at DESC NULLS LAST, c.id DESC LIMIT $${params.length}) x
+     ORDER BY x.last_message_at DESC NULLS LAST, x.id DESC`, params);
   return r.rows;
 }
 

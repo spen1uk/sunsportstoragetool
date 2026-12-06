@@ -21,5 +21,5 @@ When Relay creates an in-app notification (new customer text, assignment, mentio
 
 ## Not done / unknown
 - Not tried on a real device or any real push service. Delivery depends on each device's OS/battery/Do-Not-Disturb settings.
-- No per-type muting or quiet hours yet. No badge counts.
+- Per-category muting and quiet hours (business time zone) are built; no badge counts yet.
 - The service worker caches nothing (no offline mode, by design for customer privacy).

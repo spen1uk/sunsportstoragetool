@@ -4,7 +4,8 @@ import { pool } from '../src/db/pool.js';
 import { config } from '../src/config.js';
 import { actor, drain, inbound, resetDb, type Seeded } from './helpers.js';
 import { beat } from '../src/domain/presence.js';
-import { isAllowedEndpoint, pushTransport, setPushPrefs, subscribePush, sendTestPush, type PushSub } from '../src/domain/push.js';
+import { categoryOf, inQuietHours, isAllowedEndpoint, pushTransport, setPushPrefs, subscribePush, sendTestPush, type PushSub } from '../src/domain/push.js';
+import { pushStatus } from '../src/domain/push.js';
 import { buildApp } from '../src/server/app.js';
 import { HttpError } from '../src/domain/authz.js';
 
@@ -47,7 +48,7 @@ describe('web push delivery', () => {
     const conv = (await pool.query('SELECT id FROM conversations')).rows[0].id; expect(sent[0].payload.conversationId).toBe(conv);
   });
   it('includes a short preview only when the person turned it on', async () => {
-    await subscribePush(owner, { endpoint: ep('o'), keys: keys('o') }); await setPushPrefs(owner, true);
+    await subscribePush(owner, { endpoint: ep('o'), keys: keys('o') }); await setPushPrefs(owner, { showPreview: true });
     await inbound('(414) 555-0101', 'Is the Sea Ray still available? ' + 'x'.repeat(300)); await drain();
     expect(sent[0].payload.body.startsWith('Is the Sea Ray still available?')).toBe(true); expect(sent[0].payload.body.length).toBeLessThanOrEqual(100);
   });
@@ -95,6 +96,37 @@ describe('push HTTP API', () => {
     expect((await app.inject({ method: 'PUT', url: '/api/push/prefs', headers: h, payload: { showPreview: true } })).json().showPreview).toBe(true);
     expect((await app.inject({ method: 'POST', url: '/api/push/unsubscribe', headers: h, payload: { endpoint: ep('web') } })).json().devices).toBe(0);
     await app.close();
+  });
+});
+
+describe('muting and quiet hours', () => {
+  it.each([['22:00', '07:00', '23:30', true], ['22:00', '07:00', '06:59', true], ['22:00', '07:00', '07:00', false], ['22:00', '07:00', '12:00', false],
+    ['09:00', '17:00', '09:00', true], ['09:00', '17:00', '17:00', false], ['09:00', '09:00', '09:00', false]])('quiet %s-%s at %s → %s', (st, en, now, want) => expect(inQuietHours(now as string, st as string, en as string)).toBe(want));
+  it('no window means never quiet', () => { expect(inQuietHours('03:00', null, null)).toBe(false); expect(inQuietHours('03:00', '22:00', null)).toBe(false); });
+  it('every known notification type has a category; unknown types are "system"', () => {
+    expect(categoryOf('inbound_message')).toBe('texts'); expect(categoryOf('mention')).toBe('mentions'); expect(categoryOf('task_assigned')).toBe('assigned'); expect(categoryOf('payment')).toBe('system'); expect(categoryOf('whatever')).toBe('system');
+  });
+  it('a muted category sends no push but the in-app notification still exists', async () => {
+    await subscribePush(owner, { endpoint: ep('o'), keys: keys('o') }); await setPushPrefs(owner, { muted: ['texts'] });
+    await inbound('(414) 555-0101', 'hi'); await drain(); expect(sent).toHaveLength(0);
+    expect((await pool.query(`SELECT count(*)::int n FROM notifications WHERE user_id=$1`, [s.users.owner])).rows[0].n).toBe(1);
+    await setPushPrefs(owner, { muted: [] }); await inbound('(414) 555-0102', 'again'); await drain(); expect(sent).toHaveLength(1);
+  });
+  it('quiet hours around "now" (workspace time) suppress pushes; a window elsewhere does not', async () => {
+    await subscribePush(owner, { endpoint: ep('o'), keys: keys('o') });
+    const w = (await pool.query(`SELECT to_char(now() AT TIME ZONE timezone - interval '1 hour','HH24:MI') AS a, to_char(now() AT TIME ZONE timezone + interval '1 hour','HH24:MI') AS b,
+      to_char(now() AT TIME ZONE timezone + interval '3 hours','HH24:MI') AS c, to_char(now() AT TIME ZONE timezone + interval '5 hours','HH24:MI') AS d FROM workspaces`)).rows[0];
+    await setPushPrefs(owner, { quietStart: w.a, quietEnd: w.b }); await inbound('(414) 555-0101', 'quiet'); await drain(); expect(sent).toHaveLength(0);
+    await setPushPrefs(owner, { quietStart: w.c, quietEnd: w.d }); await inbound('(414) 555-0102', 'loud'); await drain(); expect(sent).toHaveLength(1);
+    await setPushPrefs(owner, { quietStart: null, quietEnd: null }); expect((await pushStatus(owner)).quietStart).toBeNull();
+  });
+  it('rejects bad input: half a window, bad times, unknown categories', async () => {
+    await expect(setPushPrefs(owner, { quietStart: '22:00' })).rejects.toThrow(); await expect(setPushPrefs(owner, { quietStart: '25:00', quietEnd: '07:00' })).rejects.toThrow();
+    await expect(setPushPrefs(owner, { muted: ['bogus'] })).rejects.toThrow();
+  });
+  it('partial updates leave other settings alone', async () => {
+    await setPushPrefs(owner, { showPreview: true, muted: ['mentions'] }); await setPushPrefs(owner, { quietStart: '22:00', quietEnd: '07:00' });
+    const st = await pushStatus(owner); expect([st.showPreview, st.muted, st.quietStart, st.quietEnd]).toEqual([true, ['mentions'], '22:00', '07:00']);
   });
 });
 

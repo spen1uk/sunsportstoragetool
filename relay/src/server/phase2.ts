@@ -60,7 +60,7 @@ export function registerPhase2(app: FastifyInstance, A: (r: FastifyRequest) => A
   app.get('/api/push/status', async (r) => push.pushStatus(A(r)));
   app.post('/api/push/subscribe', async (r) => push.subscribePush(A(r), r.body, String(r.headers['user-agent'] ?? '')));
   app.post('/api/push/unsubscribe', async (r) => push.unsubscribePush(A(r), z.object({ endpoint: z.string().max(1000) }).parse(r.body).endpoint));
-  app.put('/api/push/prefs', async (r) => push.setPushPrefs(A(r), z.object({ showPreview: z.boolean() }).parse(r.body).showPreview));
+  app.put('/api/push/prefs', async (r) => push.setPushPrefs(A(r), r.body));
   app.post('/api/push/test', async (r) => push.sendTestPush(A(r)));
   app.post('/api/notifications/read', async (r) => { await notif.markNotificationsRead(A(r), z.object({ id: z.string().uuid().optional() }).parse(r.body ?? {}).id); return { ok: true }; });
 

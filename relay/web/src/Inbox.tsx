@@ -9,6 +9,7 @@ import { SummaryBox } from './Summary';
 import { VoicePanel } from './Voice';
 import { fmtTime as fmt2 } from './api';
 
+const PAGE = 100;
 const RESP: Record<string, string> = { needs_our_reply: 'Needs our reply', waiting_on_customer: 'Waiting on customer', waiting_on_staff: 'Waiting on staff', scheduled: 'Scheduled', closed: 'Closed' };
 const MODE: Record<string, string> = { human: 'Human handling', sandra: 'Sandra handling', draft_only: 'Draft assistance only', paused: 'Automation paused' };
 // Delivery states are shown exactly as the system knows them — "provider accepted" is NOT "delivered".
@@ -25,13 +26,21 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
   const selRef = useRef(sel); selRef.current = sel;
   const [tick, setTick] = useState(0);
   const [ptick, setPtick] = useState(0); const [counts, setCounts] = useState<Record<string, number>>({});
+  const [more, setMore] = useState<any[]>([]); const [hasMore, setHasMore] = useState(false); const [moreHasMore, setMoreHasMore] = useState<boolean | null>(null);
   const [selecting, setSelecting] = useState(false); const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const loadList = useCallback(() => {
     const q = new URLSearchParams(); if (filters.status) q.set('status', filters.status); if (filters.responsibility) q.set('responsibility', filters.responsibility);
     if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1');
-    get('/api/conversations?' + q).then(setList).catch(() => setList([]));
+    get('/api/conversations?' + q).then((r) => { setList(r); setHasMore(r.length >= PAGE); }).catch(() => setList([]));
   }, [filters]);
+  useEffect(() => { setMore([]); setMoreHasMore(null); }, [filters]);
+  const loadMore = async () => {
+    const all = [...(list ?? []), ...more]; const last = all[all.length - 1]; if (!last) return;
+    const q = new URLSearchParams(); if (filters.status) q.set('status', filters.status); if (filters.responsibility) q.set('responsibility', filters.responsibility);
+    if (filters.assignee) q.set('assignee', filters.assignee); if (filters.search) q.set('search', filters.search); if (filters.unread) q.set('unread', '1'); q.set('before', last.id);
+    const r = await get('/api/conversations?' + q); setMore((m) => [...m, ...r]); setMoreHasMore(r.length >= PAGE);
+  };
   useEffect(() => { const t = setTimeout(loadList, 150); return () => clearTimeout(t); }, [loadList]);
   useEffect(() => subscribe((e) => {
     if (e.type === 'presence') { setPtick((n) => n + 1); return; }
@@ -41,6 +50,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
   }), [loadList, me.user.id]);
 
   useEffect(() => { if (!list?.length) return; const ids = list.slice(0, 200).map((x: any) => x.id); const go = () => post('/api/presence/counts', { ids }).then(setCounts).catch(() => {}); go(); const t = setInterval(go, 10_000); return () => clearInterval(t); }, [list, ptick]);
+  const shown = list ? [...list, ...more.filter((m) => !list.some((x: any) => x.id === m.id))] : [];
   const open = (id: string) => { setSel(id); setPanel('thread'); };
   return (
     <div className={`inbox panel-${panel}`}>
@@ -54,10 +64,10 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
             <label className="inline"><input type="checkbox" checked={filters.unread} onChange={(e) => setFilters({ ...filters, unread: e.target.checked })} /> Unread</label>
           </div>
         </div>
-        <div className="pad"><button onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>{selecting ? 'Cancel selecting' : 'Select several…'}</button>{selecting && list && <> <button onClick={() => setPicked(new Set(list.map((x: any) => x.id)))}>Select all shown</button></>}</div>
+        <div className="pad"><button onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>{selecting ? 'Cancel selecting' : 'Select several…'}</button>{selecting && list && <> <button onClick={() => setPicked(new Set(shown.map((x: any) => x.id)))}>Select all shown</button></>}</div>
         {selecting && picked.size > 0 && <BulkBar ids={[...picked]} onDone={() => { loadList(); setTick((n) => n + 1); }} onCancel={() => { setSelecting(false); setPicked(new Set()); }} />}
         {list === null ? <p className="muted pad">Loading…</p> : list.length === 0 ? <div className="pad muted"><p>No conversations match.</p><p className="small">Customer texts appear here automatically. {me.simulated && 'In demo mode, open any conversation… or use “Simulate customer text” below.'}</p></div> :
-          <ul className="rows">{list.map((c) => (
+          <ul className="rows">{shown.map((c) => (
             <li key={c.id} className={selecting ? 'pickrow' : ''}>{selecting && <input type="checkbox" className="pick" aria-label={`Select ${nameOf(c)}`} checked={picked.has(c.id)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />}<button className={`row ${sel === c.id ? 'sel' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => (selecting ? setPicked((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; }) : open(c.id))}>
               <span className="rowtop"><strong>{nameOf(c)}</strong><span className="muted small">{fmtTime(c.last_message_at)}</span></span>
               <span className="preview">{c.last_preview ?? <i>No messages yet</i>}</span>
@@ -71,6 +81,7 @@ export function Inbox({ me, focus, compose, onComposeUsed, onOpenTeam }: { me: M
                 <span className="chip">SMS{c.is_simulated ? ' (demo)' : ''}</span>
               </span>
             </button></li>))}</ul>}
+        {list && list.length > 0 && (moreHasMore ?? hasMore) && <div className="pad"><button onClick={() => loadMore().catch(() => {})}>Show more conversations</button></div>}
         {me.simulated && <Simulate onDone={loadList} />}
       </section>
       <section className="pane thread">

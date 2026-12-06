@@ -28,10 +28,27 @@ export const pushTransport = {
 
 const SubBody = z.object({ endpoint: z.string().max(1000), keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(10).max(100) }) });
 
+/** What people can mute. Every notification type maps to exactly one category (unknown types count as 'system'). */
+export const PUSH_CATEGORIES = ['texts', 'assigned', 'mentions', 'system'] as const;
+export type PushCategory = (typeof PUSH_CATEGORIES)[number];
+const CATEGORY_OF: Record<string, PushCategory> = {
+  inbound_message: 'texts', web_lead: 'texts',
+  task_assigned: 'assigned', assistant_handoff: 'assigned', assistant_draft: 'assigned', staff_wait_reminder: 'assigned', staff_wait_escalation: 'assigned',
+  mention: 'mentions',
+};
+export const categoryOf = (type: string): PushCategory => CATEGORY_OF[type] ?? 'system';
+
+/** Is `now` (HH:MM, workspace local time) inside the quiet window? Windows may cross midnight (22:00 → 07:00). Equal start/end = never. */
+export function inQuietHours(now: string, start: string | null, end: string | null): boolean {
+  if (!start || !end || start === end) return false;
+  return start < end ? now >= start && now < end : now >= start || now < end;
+}
+
 export async function pushStatus(a: Actor) {
   const subs = (await pool.query('SELECT count(*)::int n FROM push_subscriptions WHERE user_id=$1', [a.userId])).rows[0].n as number;
-  const pref = (await pool.query('SELECT show_preview FROM push_prefs WHERE user_id=$1', [a.userId])).rows[0];
-  return { configured: pushEnabled(), publicKey: pushEnabled() ? config.vapid.publicKey : null, devices: subs, showPreview: pref?.show_preview ?? false };
+  const pref = (await pool.query('SELECT show_preview, muted, quiet_start, quiet_end FROM push_prefs WHERE user_id=$1', [a.userId])).rows[0];
+  return { configured: pushEnabled(), publicKey: pushEnabled() ? config.vapid.publicKey : null, devices: subs, showPreview: pref?.show_preview ?? false,
+    muted: (pref?.muted ?? []) as string[], quietStart: (pref?.quiet_start ?? null) as string | null, quietEnd: (pref?.quiet_end ?? null) as string | null, categories: PUSH_CATEGORIES };
 }
 
 export async function subscribePush(a: Actor, body: unknown, userAgent?: string) {
@@ -49,8 +66,16 @@ export async function unsubscribePush(a: Actor, endpoint: string) {
   await pool.query('DELETE FROM push_subscriptions WHERE user_id=$1 AND endpoint=$2', [a.userId, endpoint]);
   return pushStatus(a);
 }
-export async function setPushPrefs(a: Actor, showPreview: boolean) {
-  await pool.query(`INSERT INTO push_prefs (user_id, show_preview) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET show_preview=EXCLUDED.show_preview`, [a.userId, showPreview]);
+const HHMM = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+const Prefs = z.object({ showPreview: z.boolean().optional(), muted: z.array(z.enum(PUSH_CATEGORIES)).max(4).optional(), quietStart: HHMM.nullable().optional(), quietEnd: HHMM.nullable().optional() })
+  .refine((p) => (p.quietStart === undefined) === (p.quietEnd === undefined), { message: 'set quiet hours start and end together (or clear both)' });
+/** Partial update: only the fields you send change. */
+export async function setPushPrefs(a: Actor, input: unknown) {
+  const p = Prefs.parse(input);
+  await pool.query(`INSERT INTO push_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, [a.userId]);
+  if (p.showPreview !== undefined) await pool.query('UPDATE push_prefs SET show_preview=$2 WHERE user_id=$1', [a.userId, p.showPreview]);
+  if (p.muted) await pool.query('UPDATE push_prefs SET muted=$2 WHERE user_id=$1', [a.userId, [...new Set(p.muted)]]);
+  if (p.quietStart !== undefined) await pool.query('UPDATE push_prefs SET quiet_start=$2, quiet_end=$3 WHERE user_id=$1', [a.userId, p.quietStart, p.quietEnd ?? null]);
   return pushStatus(a);
 }
 
@@ -85,7 +110,11 @@ export async function handlePushJob(notificationId: string) {
     const here = await pool.query(`SELECT 1 FROM presence WHERE user_id=$1 AND conversation_id=$2 AND seen_at > now() - ($3 || ' seconds')::interval`, [n.user_id, n.conversation_id, String(PRESENCE_SECONDS)]);
     if (here.rowCount) return { skipped: 'viewing' };
   }
-  const pref = (await pool.query('SELECT show_preview FROM push_prefs WHERE user_id=$1', [n.user_id])).rows[0];
+  const pref = (await pool.query(
+    `SELECT p.show_preview, p.muted, p.quiet_start, p.quiet_end, to_char(now() AT TIME ZONE w.timezone, 'HH24:MI') AS local_now
+     FROM workspaces w LEFT JOIN push_prefs p ON p.user_id=$1 WHERE w.id=$2`, [n.user_id, n.workspace_id])).rows[0];
+  if (pref?.muted?.includes(categoryOf(n.type))) return { skipped: 'muted' };
+  if (pref && inQuietHours(pref.local_now, pref.quiet_start, pref.quiet_end)) return { skipped: 'quiet hours' };
   let body = 'Open Relay to read it.';
   if (pref?.show_preview && n.type === 'inbound_message' && n.conversation_id) {
     const m = (await pool.query(`SELECT body FROM messages WHERE conversation_id=$1 AND direction='inbound' ORDER BY created_at DESC, seq DESC LIMIT 1`, [n.conversation_id])).rows[0];

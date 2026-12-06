@@ -63,3 +63,25 @@ describe('customer search', () => {
     expect((await listContacts(owner, { search: 'zzz' })).length).toBe(0);
   });
 });
+
+describe('inbox keyset paging', () => {
+  it('walks every conversation exactly once in newest-first order, including ties and conversations with no messages', async () => {
+    for (let i = 1; i <= 6; i++) await inbound(`(414) 555-010${i}`, `m${i}`);
+    // force two ties and make two conversations message-less (NULL last_message_at)
+    const ids = (await pool.query('SELECT id FROM conversations ORDER BY created_at')).rows.map((r) => r.id as string);
+    await pool.query(`UPDATE conversations SET last_message_at='2026-01-01T00:00:00Z' WHERE id = ANY($1)`, [[ids[0], ids[1], ids[2]]]);
+    await pool.query(`UPDATE conversations SET last_message_at=NULL WHERE id = ANY($1)`, [[ids[4], ids[5]]]);
+    const everything = (await listConversations(owner, { limit: 200 })).map((c: any) => c.id);
+    expect(everything).toHaveLength(6); expect(new Set(everything).size).toBe(6);
+    const seen: string[] = []; let before: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const rows = await listConversations(owner, { limit: 2, before }); if (!rows.length) break;
+      seen.push(...rows.map((c: any) => c.id)); before = rows[rows.length - 1].id;
+    }
+    expect(seen).toEqual(everything);
+  });
+  it('an unknown or foreign cursor returns nothing instead of leaking rows', async () => {
+    await inbound('(414) 555-0101', 'hi');
+    expect(await listConversations(owner, { before: '00000000-0000-4000-8000-000000000000' })).toEqual([]);
+  });
+});

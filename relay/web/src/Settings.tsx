@@ -83,7 +83,7 @@ const b64ToBytes = (b: string) => { const p = '='.repeat((4 - (b.length % 4)) % 
 
 /** Per-device notification setup. Each browser/phone you use must turn it on itself (the browser asks you for permission). */
 function PushCard() {
-  const [st, setSt] = useState<{ configured: boolean; publicKey: string | null; devices: number; showPreview: boolean } | null>(null);
+  const [st, setSt] = useState<{ configured: boolean; publicKey: string | null; devices: number; showPreview: boolean; muted: string[]; quietStart: string | null; quietEnd: string | null } | null>(null);
   const [here, setHere] = useState<boolean | null>(null); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const load = useCallback(async () => {
@@ -109,6 +109,12 @@ function PushCard() {
           {here ? <button disabled={busy} onClick={disable}>Turn off for this device</button> : <button className="primary" disabled={busy} onClick={enable}>Turn on for this device</button>}{' '}
           {here && <button disabled={busy} onClick={() => run(async () => { const r = await post('/api/push/test'); setMsg(r.sent ? 'Test sent — you should see it in a moment.' : 'The test could not be delivered.'); })}>Send a test</button>}
           <label className="check"><input type="checkbox" checked={st.showPreview} onChange={(e) => run(async () => { await put('/api/push/prefs', { showPreview: e.target.checked }); })} /> Show the message text in the notification (off: only "New text from …")</label>
+          <fieldset className="small"><legend>Notify me about</legend>
+            {([['texts', 'New customer texts'], ['assigned', 'Things assigned to me, hand-offs and reminders'], ['mentions', 'Mentions in team chat'], ['system', 'System alerts (payments, connections, automations)']] as const).map(([k, label]) =>
+              <label key={k} className="check"><input type="checkbox" checked={!st.muted.includes(k)} onChange={(e) => run(async () => { await put('/api/push/prefs', { muted: e.target.checked ? st.muted.filter((m) => m !== k) : [...st.muted, k] }); })} /> {label}</label>)}
+          </fieldset>
+          <p className="small"><label className="check"><input type="checkbox" checked={!!st.quietStart} onChange={(e) => run(async () => { await put('/api/push/prefs', e.target.checked ? { quietStart: '22:00', quietEnd: '07:00' } : { quietStart: null, quietEnd: null }); })} /> Quiet hours (no push notifications; the 🔔 bell still collects them)</label>
+            {st.quietStart && <> from <input type="time" aria-label="Quiet hours start" value={st.quietStart} onChange={(e) => e.target.value && run(async () => { await put('/api/push/prefs', { quietStart: e.target.value, quietEnd: st.quietEnd }); })} /> to <input type="time" aria-label="Quiet hours end" value={st.quietEnd ?? ''} onChange={(e) => e.target.value && run(async () => { await put('/api/push/prefs', { quietStart: st.quietStart, quietEnd: e.target.value }); })} /> <span className="muted">(business time zone)</span></>}</p>
         </>}
       <p className="small muted" role="status">{msg}</p>
     </section>

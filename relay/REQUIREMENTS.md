@@ -2,13 +2,13 @@
 Legend: [ ] todo · [~] partial · [x] done+verified (evidence in BUILD_STATUS.md) · [B] blocked (external)
 
 ## §3 Architecture
-- [x] Postgres + migrations · [x] authenticated backend · [x] responsive PWA (installable manifest; push not built) · [x] durable jobs · [x] media storage (local-disk adapter; object storage pending hosting choice) · [x] realtime (SSE)
+- [x] Postgres + migrations · [x] authenticated backend · [x] responsive PWA (installable manifest; web push built, device delivery untested) · [x] durable jobs · [x] media storage (local-disk adapter; object storage pending hosting choice) · [x] realtime (SSE)
 - [~] provider adapters + simulators (SMS, summarizer, transcriber interfaces done; others pending) · [x] separate dev/test/prod config (production boot guard) · [x] deployment/backup/restore docs (Docker image & Caddy untested)
 ## §4 Interface (Inbox, Team Chat, Customers, Inventory Matches, Reviews, Payments, Automations, Broadcasts, Media, Analytics, Connections, Settings)
 - [ ] each screen has working local behaviour; unconnected features explain setup
 ## §5 Messaging
 - [x] phone normalization · [x] outbox+idempotency, ambiguous sends not retried · [x] webhook signature/replay (simulator signing) · [x] dup/out-of-order events
-- [~] open/closed ✓, assignment ✓, search ✓, filters ✓, per-user read ✓; tags UI, bulk actions w/ preview TODO · [~] typing ✓, concurrent-reply warning ✓, presence TODO
+- [~] open/closed ✓, assignment ✓, search ✓, filters ✓, per-user read ✓; bulk actions w/ preview ✓, paged inbox + paged threads ✓; tags UI TODO · [x] typing ✓, concurrent-reply warning ✓, presence ✓
 - [x] responsibility states vs handling modes · [x] server-side takeover fencing · [x] follow-up rule (Phase 4)
 - [B] real test-number SMS/MMS (needs provider account + spend approval)
 ## §6 Customers
@@ -27,4 +27,6 @@ Legend: [ ] todo · [~] partial · [x] done+verified (evidence in BUILD_STATUS.m
 
 ## §16 Phase 7  [x] import tooling (map/preview/stage/commit/reconcile/rollback, originals preserved, opt-outs retained, history-coverage disclosure) · [x] cutover checklist with gates · [x] plan docs (SMS-only feasibility, voice preservation, timing, tests, pilot, rollback) · [B] actual Kenect exports (availability unknown) · [B] live number steps, test-number evidence, pilot, cutover (owner approval + provider) · Kenect never cancelled by Relay
 
-## Phase 9 additions  [x] reviewed duplicate merge with conflict handling and rollback · [x] bulk actions with previews · [ ] presence indicators · [B] push notifications (device validation)
+## Phase 9 additions  [x] reviewed duplicate merge with conflict handling and rollback · [x] bulk actions with previews · [x] presence indicators · [~] push notifications: server, service worker, settings, muting, quiet hours built and tested offline; [B] real-device validation
+
+## Phase 10 additions  [x] load/capacity test + performance pass (docs/LOAD_TEST.md) · [x] accessibility audit, 0 axe violations (not a certification) · [~] Anthropic AI summary adapter built, off by default, fake-client tests only; [B] live API call needs owner key + approval · [~] web push (see above) · [B] RingCentral read-only call log (needs app credentials; not built)

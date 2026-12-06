@@ -135,7 +135,7 @@ export async function buildApp(opts: { logger?: boolean; logStream?: Writable } 
 
   // ---------- conversations ----------
   app.get('/api/conversations', async (req) => {
-    const q = z.object({ status: z.enum(['open', 'closed']).optional(), responsibility: z.string().optional(), assignee: z.string().optional(), department: z.string().uuid().optional(), search: z.string().max(100).optional(), unread: z.string().optional() }).parse(req.query);
+    const q = z.object({ status: z.enum(['open', 'closed']).optional(), responsibility: z.string().optional(), assignee: z.string().optional(), department: z.string().uuid().optional(), search: z.string().max(100).optional(), unread: z.string().optional(), before: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(req.query);
     return conv.listConversations(A(req), { ...q, unreadOnly: q.unread === '1' });
   });
   app.get('/api/conversations/:id', async (req) => {
