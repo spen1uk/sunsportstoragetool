@@ -8,6 +8,11 @@ A home server is free to host but it is **your business's customer texting**. If
 - That is exactly why **Kenect stays on for your real business number** until Relay has run reliably for a long time on the test number.
 Cheap protection: a UPS (battery backup) for the computer **and** the router/modem, BIOS set to "power on after power loss", wired Ethernet (not Wi-Fi), automatic security updates, and a daily backup copied off the machine. You can move the same install to a rented server later with the same installer.
 
+## Which computer: PC or Mac
+- **A PC:** the installer targets **Ubuntu Server 24.04**, so the PC needs Ubuntu on it. If it currently runs Windows and you still need Windows on it, use a different machine; running Relay inside Windows (WSL) is not supported because it does not reliably start itself after a power outage.
+- **A Mac (Apple silicon or Intel):** use `deploy/install-macos.sh` (below). Mac mini or iMac that stays on is ideal; a laptop will sleep, run on battery, and is a poor server.
+- Same rules for both: wired Ethernet, an always-on plug (UPS), automatic restart after a power cut, daily off-machine backup.
+
 ## The computer
 64-bit CPU, **4 GB RAM** (2 GB is the bare minimum), an **SSD** (old spinning disks fail), 20 GB free, wired network. Not verified on real hardware; Relay itself is light. Install **Ubuntu Server 24.04 LTS** (or 22.04), enable the SSH server if you want to manage it remotely, give it a fixed address on your network (a DHCP reservation in your router).
 
@@ -33,6 +38,13 @@ Create your real owner login (no demo data is ever added):
 sudo -u relay env $(grep -v '^#' /etc/relay/relay.env | xargs) node /opt/relay/dist/db/init.js
 ```
 It asks for business name, timezone, your name, email and a 12+ character password (not shown).
+
+## Install on a Mac instead
+Needs Homebrew (https://brew.sh) installed first, macOS 14 or newer, and an admin account. From the `relay` folder, as your normal user (not `sudo`):
+```
+bash deploy/install-macos.sh https://relay.YOURDOMAIN.com
+```
+It installs Node 22 and PostgreSQL 16 with Homebrew, keeps everything under `/usr/local/relay` (settings, app, media, backups, logs), runs PostgreSQL (local-only), the server, the worker and a 2:15 am backup as services that start at **boot**, then prints the next steps (owner login, password-manager copy of `CREDENTIAL_KEY_HEX`, power settings, tunnel). **Untested on a real Mac**: paste me any error. Logs: `/usr/local/relay/logs/`. Update: `git pull`, re-run the installer. The backup/restore scripts work on macOS. FileVault note: with disk encryption on, the Mac waits at the login screen after a reboot, so services stay off until someone enters the password.
 
 ## Connect Twilio (after the public address works)
 1. Edit `/etc/relay/relay.env`: fill `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_AUTH_TOKEN` (Console → Account; the auth token is needed to verify inbound texts). `sudo systemctl restart relay-server relay-worker`.

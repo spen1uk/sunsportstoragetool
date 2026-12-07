@@ -14,7 +14,8 @@ if [ -d "$MEDIA_DIR" ]; then tar -C "$MEDIA_DIR" -czf "$DIR/media.tar.gz" .; els
 # Row counts let a restore be verified without trusting file integrity alone.
 COUNTS="$(psql "$DATABASE_URL" -At -F: -c "SELECT 'contacts', count(*) FROM contacts UNION ALL SELECT 'conversations', count(*) FROM conversations UNION ALL SELECT 'messages', count(*) FROM messages UNION ALL SELECT 'audit_events', count(*) FROM audit_events UNION ALL SELECT 'consent_events', count(*) FROM consent_events UNION ALL SELECT 'media_assets', count(*) FROM media_assets" | awk -F: 'BEGIN{printf "{"} {printf "%s\"%s\":%s", (NR>1?",":""), $1, $2} END{printf "}"}')"
 MIG="$(psql "$DATABASE_URL" -At -c "SELECT coalesce(max(name),'') FROM schema_migrations")"
-DUMP_SHA="$(sha256sum "$DIR/db.dump" | cut -d' ' -f1)"; MEDIA_SHA="$(sha256sum "$DIR/media.tar.gz" | cut -d' ' -f1)"
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }   # macOS has shasum, not sha256sum
+DUMP_SHA="$(sha "$DIR/db.dump")"; MEDIA_SHA="$(sha "$DIR/media.tar.gz")"
 cat > "$DIR/MANIFEST.json" <<JSON
 { "createdAt": "$STAMP", "latestMigration": "$MIG", "dbDumpSha256": "$DUMP_SHA", "mediaTarSha256": "$MEDIA_SHA", "rowCounts": $COUNTS }
 JSON

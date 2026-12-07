@@ -3,11 +3,12 @@
 # Usage: scripts/restore.sh <backup-dir> <target DATABASE_URL> [media target dir]
 # Typical drill: create an empty database, run this, point a throwaway Relay at it, check it, drop it. See docs/RUNBOOK.md.
 set -euo pipefail
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }   # macOS: shasum
 BK="${1:?backup dir}"; TARGET="${2:?target database url}"; MEDIA_TARGET="${3:-}"
 [ -f "$BK/db.dump" ] && [ -f "$BK/MANIFEST.json" ] || { echo "not a Relay backup directory: $BK" >&2; exit 2; }
-want="$(sed -n 's/.*"dbDumpSha256": "\([0-9a-f]*\)".*/\1/p' "$BK/MANIFEST.json")"; got="$(sha256sum "$BK/db.dump" | cut -d' ' -f1)"
+want="$(sed -n 's/.*"dbDumpSha256": "\([0-9a-f]*\)".*/\1/p' "$BK/MANIFEST.json")"; got="$(sha "$BK/db.dump")"
 [ "$want" = "$got" ] || { echo "CHECKSUM MISMATCH on db.dump — backup is damaged; not restoring" >&2; exit 3; }
-wantm="$(sed -n 's/.*"mediaTarSha256": "\([0-9a-f]*\)".*/\1/p' "$BK/MANIFEST.json")"; gotm="$(sha256sum "$BK/media.tar.gz" | cut -d' ' -f1)"
+wantm="$(sed -n 's/.*"mediaTarSha256": "\([0-9a-f]*\)".*/\1/p' "$BK/MANIFEST.json")"; gotm="$(sha "$BK/media.tar.gz")"
 [ "$wantm" = "$gotm" ] || { echo "CHECKSUM MISMATCH on media.tar.gz — backup is damaged; not restoring" >&2; exit 3; }
 existing="$(psql "$TARGET" -At -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")"
 [ "$existing" = "0" ] || { echo "target database is not empty ($existing tables). Restore into a fresh database." >&2; exit 4; }

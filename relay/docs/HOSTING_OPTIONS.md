@@ -16,20 +16,20 @@
 | Public https address | Caddy + a domain, built into the installer | Cloudflare Tunnel (needs a domain on Cloudflare) | same as B, but no installer yet | provided by the platform |
 | Stays up if shop power/internet fails | **Yes** | **No** (texts arrive while it's down are likely lost to Relay) | **No** | **Yes** |
 | Push notifications on phones | Works (https) | Works via the tunnel | Works via the tunnel | Works |
-| Set-up effort | Lowest: one script, one address | Medium: Ubuntu install, tunnel, UPS, backups off-machine | **Blocked**: no macOS install path yet; I need the Mac's model, chip, RAM, macOS version | Highest: not set up for it; needs Docker/compose work and a managed database |
+| Set-up effort | Lowest: one script, one address | Medium: Ubuntu install, tunnel, UPS, backups off-machine | `deploy/install-macos.sh` written, **untested on a real Mac** | Highest: not set up for it; needs Docker/compose work and a managed database |
 | Who can see the data | Provider hosts the disk (encrypt backups) | Only you | Only you | Platform |
 | Main risk | Monthly bill; you must still do updates and backups | Power/internet outage, theft, a dying disk | Same as B, plus laptops sleep | Cost creep; cold starts on cheap tiers; worker may need a paid tier |
-| Fit for Relay today | **Best** | Fine for the **test number** only | Not ready | Not recommended yet |
+| Fit for Relay today | **Best** | Fine for the **test number** only | Usable once you run the installer and report any error | Not recommended yet |
 
 ## Recommendation
 1. **Use A (a small rented server) for anything customers depend on.** It is the only option with no "the shop lost power" gap, it needs no router or tunnel work, and it is what the installer was written for.
 2. **B is fine for the temporary-number testing phase** if you'd rather not pay yet, because Kenect stays on the real business number the whole time. Plan the UPS and the off-machine backup before trusting it.
-3. **Skip C and D for now.** C needs details from you (above); D needs engineering work with little benefit at this size.
+3. **C is supported but untested** (the installer was written without a Mac to try it on). **Skip D** for now.
 
 Either way the same install moves between A and B later; nothing locks you in.
 
 ## Decisions I need from you
-1. **A or B** (or "start with B, move to A before real customers").
+1. Which machine: a PC (must be able to run Ubuntu Server) or a Mac (Mac mini or iMac that stays on; macOS 14+) — and whether to move to a rented server before real customers.
 2. **A domain for Relay.** Use a **separate** domain (or a subdomain of one you control), **not** `sunsportmarinehub.com`, because moving that domain's DNS can take Sandra's hub and email offline. Relay would be something like `relay.<your-domain>`.
 3. **Who pays/owns the account** for the server and domain. I will not buy or sign up for anything.
 4. **A real contact email** for `VAPID_SUBJECT` (web push).

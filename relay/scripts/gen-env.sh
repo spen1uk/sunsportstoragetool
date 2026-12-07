@@ -4,6 +4,7 @@
 # The file is readable only by its owner. systemd-friendly: no quotes, no inline comments.
 set -euo pipefail
 URL="${1:?usage: gen-env.sh https://your-public-address [outfile] [dbname]}"; OUT="${2:-/etc/relay/relay.env}"; DB="${3:-relay}"
+MEDIA="${RELAY_MEDIA_DIR:-/var/lib/relay/media}"; BACKUPS="${RELAY_BACKUP_DIR:-/var/backups/relay}"   # the macOS installer overrides these
 case "$URL" in https://*) ;; *) echo "The public address must start with https:// (Twilio only calls https addresses)." >&2; exit 2;; esac
 [ ! -e "$OUT" ] || { echo "$OUT already exists; not overwriting. Delete it deliberately if you want new secrets (stored credentials encrypted with the old key would become unreadable)." >&2; exit 3; }
 mkdir -p "$(dirname "$OUT")"; umask 077
@@ -19,8 +20,8 @@ CREDENTIAL_KEY_HEX=$(rand 32)
 MEDIA_SIGNING_KEY=$(rand 24)
 SIM_WEBHOOK_SECRET=$(rand 24)
 METRICS_TOKEN=$(rand 24)
-MEDIA_DIR=/var/lib/relay/media
-BACKUP_DIR=/var/backups/relay
+MEDIA_DIR=${MEDIA}
+BACKUP_DIR=${BACKUPS}
 JOB_LEASE_SECONDS=60
 TWILIO_ACCOUNT_SID=
 TWILIO_API_KEY_SID=
