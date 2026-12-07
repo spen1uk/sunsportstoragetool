@@ -5,6 +5,7 @@ import type { PoolClient } from 'pg';
 import { config } from '../config.js';
 import { pool } from '../db/pool.js';
 import { HttpError, isAdmin, type Actor, canSeeContact, atLeastManager } from './authz.js';
+import { clamavFromEnv, type MalwareScanner } from '../providers/clamav.js';
 
 // ---------- storage adapter (local disk now; object storage adapter pending hosting decision) ----------
 export interface BlobStore { put(key: string, data: Buffer): Promise<void>; get(key: string): Promise<Buffer>; del(key: string): Promise<void> }
@@ -15,6 +16,9 @@ export const localStore: BlobStore = {
 };
 export let store: BlobStore = localStore;
 export const setStore = (s: BlobStore) => { store = s; };
+/** Optional malware scanner (ClamAV). null = not configured: files are stored 'unscanned'. */
+let scanner: MalwareScanner | null = clamavFromEnv();
+export const setScanner = (s: MalwareScanner | null) => { scanner = s; };
 
 // ---------- validation ----------
 const MMS_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'application/pdf']);
@@ -48,13 +52,22 @@ export async function saveMedia(a: { workspaceId: string; uploaderUserId?: strin
   if (!type || !allowed.has(type)) throw new HttpError(415, 'unsupported or unrecognised file type');
   if (f.data.length === 0) throw new HttpError(400, 'empty file');
   if (f.data.length > MAX_LIBRARY_BYTES) throw new HttpError(413, 'file too large');
+  // Malware scan (only when CLAMAV_HOST is set). Infected files are never stored. If the scanner can't answer, staff uploads are refused (fail closed);
+  // a customer's inbound attachment is still kept (so it isn't lost) but stays 'unscanned'. Without a scanner everything is 'unscanned'; other
+  // mitigations always apply: type allowlist + magic-byte check, private storage, nosniff headers, never executed.
+  let scanStatus: 'clean' | 'unscanned' = 'unscanned';
+  if (scanner) {
+    const r = await scanner.scan(f.data);
+    if (r.status === 'infected') throw new HttpError(422, `file rejected: malware detected (${r.signature})`);
+    if (r.status === 'clean') scanStatus = 'clean';
+    else if (origin !== 'inbound_mms') throw new HttpError(503, 'the virus scanner is not available right now; try again shortly');
+  }
   const id = randomUUID(); const key = `${a.workspaceId}/${id}`;
   await store.put(key, f.data);
-  // scan_status stays 'unscanned': no malware scanner is integrated. Mitigations: type allowlist + magic-byte check, private storage, nosniff headers, no execution.
   await db.query(
-    `INSERT INTO media_assets (id, workspace_id, uploader_user_id, filename, content_type, size_bytes, sha256, storage_key, category, origin, department_id, contact_id, expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-    [id, a.workspaceId, a.uploaderUserId ?? null, sanitizeFilename(f.filename), type, f.data.length, createHash('sha256').update(f.data).digest('hex'), key, f.category ?? 'general', origin, f.departmentId ?? null, f.contactId ?? null, f.expiresAt ?? null]);
+    `INSERT INTO media_assets (id, workspace_id, uploader_user_id, filename, content_type, size_bytes, sha256, storage_key, category, origin, department_id, contact_id, expires_at, scan_status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [id, a.workspaceId, a.uploaderUserId ?? null, sanitizeFilename(f.filename), type, f.data.length, createHash('sha256').update(f.data).digest('hex'), key, f.category ?? 'general', origin, f.departmentId ?? null, f.contactId ?? null, f.expiresAt ?? null, scanStatus]);
   return { id, contentType: type, size: f.data.length };
 }
 
@@ -87,7 +100,7 @@ export async function signedMediaUrls(messageId: string): Promise<{ url: string;
 }
 export async function readForServing(id: string) {
   const m = (await pool.query(`SELECT * FROM media_assets WHERE id=$1 AND deleted_at IS NULL`, [id])).rows[0];
-  if (!m) return null;
+  if (!m || m.scan_status === 'quarantined') return null;
   return { meta: m, data: await store.get(m.storage_key) };
 }
 
