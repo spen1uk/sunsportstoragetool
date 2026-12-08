@@ -7,7 +7,7 @@ Texting (simulated), team chat, tags, boats, merge, bulk actions, summaries (rul
 
 ## Before the hosting step (can be done any time)
 1. **Keep the VAPID keys** somewhere safe (password manager). Pick a real contact email for `VAPID_SUBJECT`.
-2. **Choose the domain** (separate from `sunsportmarinehub.com`) for `relay.<domain>`; you buy it.
+2. **Public address:** for testing use the free **Tailscale Funnel** address (`docs/HOME_SERVER.md` option A2; mind its non-commercial free-plan limit). Before going public, buy a domain (separate from `sunsportmarinehub.com`) for `relay.<domain>`.
 3. **Decide the machine**: PC (needs Ubuntu Server) or Mac mini/iMac (macOS 14+, Homebrew). Tell me which and its model/RAM so I can update the notes.
 4. Optional: **ClamAV** on that machine for upload scanning (`docs/SECURITY.md`).
 5. Optional: **Anthropic API key** + your OK for AI summaries (`docs/AI_DATA_SHARING.md`).

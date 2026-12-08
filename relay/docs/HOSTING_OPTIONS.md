@@ -30,7 +30,7 @@ Either way the same install moves between A and B later; nothing locks you in.
 
 ## Decisions I need from you
 1. Which machine: a PC (must be able to run Ubuntu Server) or a Mac (Mac mini or iMac that stays on; macOS 14+) — and whether to move to a rented server before real customers.
-2. **A domain for Relay.** Use a **separate** domain (or a subdomain of one you control), **not** `sunsportmarinehub.com`, because moving that domain's DNS can take Sandra's hub and email offline. Relay would be something like `relay.<your-domain>`.
+2. **A public address.** Free for testing: Tailscale Funnel (see `HOME_SERVER.md` A2). For going public: **a domain for Relay.** Use a **separate** domain (or a subdomain of one you control), **not** `sunsportmarinehub.com`, because moving that domain's DNS can take Sandra's hub and email offline. Relay would be something like `relay.<your-domain>`.
 3. **Who pays/owns the account** for the server and domain. I will not buy or sign up for anything.
 4. **A real contact email** for `VAPID_SUBJECT` (web push).
 
