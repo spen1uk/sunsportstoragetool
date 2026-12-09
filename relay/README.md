@@ -28,5 +28,5 @@ All outbound texts (staff, scheduled, broadcast, automation, Sandra) go through 
 - Drills with real processes on throwaway databases: `npm run drill:restore` (backup → fresh restore → boot) and `npm run drill:recovery` (SIGKILL worker/server). Backups: `scripts/backup.sh`, `scripts/restore.sh`.
 - `/health` liveness · `/ready` · Settings → System health · `/metrics` (needs `METRICS_TOKEN`).
 - Migration prep: [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) · [docs/IMPORT_GUIDE.md](docs/IMPORT_GUIDE.md) · app: **Kenect Migration** (owner/admin). Synthetic fixtures: `fixtures/kenect-synthetic/`. Nothing live has been changed.
-- Run on your own computer: [docs/HOME_SERVER.md](docs/HOME_SERVER.md) · Twilio SMS: [docs/TWILIO.md](docs/TWILIO.md) · real first-time owner setup: `npm run init:workspace` (never the demo seed on a real server).
+- Run on your own computer: [docs/HOME_SERVER.md](docs/HOME_SERVER.md) · Twilio SMS: [docs/TWILIO.md](docs/TWILIO.md) · try the demo on your laptop: [docs/TRY_THE_DEMO.md](docs/TRY_THE_DEMO.md) · real first-time owner setup: `npm run init:workspace` (never the demo seed on a real server).
 - Merge duplicates & bulk actions: [docs/MERGE_AND_BULK.md](docs/MERGE_AND_BULK.md)
