@@ -35,7 +35,7 @@ const row = (db: any, id: string) => db.prepare('SELECT * FROM delegations WHERE
 test('choosing an agent: research goes to Prometheus with the reason; errands go to your list; work for agents that are not connected is named honestly and refused', () => {
   const db = makeDb();
   assert.equal(D.chooseAgent(db, 'Compare the best crypto cold storage wallets').agentId, 'prometheus'); assert.equal(D.chooseAgent(db, 'Remind me to call the dentist on Friday').agentId, 'luke');
-  const t = D.chooseAgent(db, 'Backtest the strategy on last year of BTC data'); assert.deepEqual([t.agentId, t.available], ['trading', false]); assert.match(t.why, /not connected/); assert.equal(D.chooseAgent(db, 'Tidy up my thoughts').agentId, 'luke');
+  const t = D.chooseAgent(db, 'Backtest the strategy on last year of BTC data'); assert.deepEqual([t.agentId, t.available], ['crypto-trading', false]); assert.match(t.why, /not connected/); assert.equal(D.chooseAgent(db, 'Tidy up my thoughts').agentId, 'luke');
   assert.throws(() => D.delegate(db, { request: 'Backtest the strategy on last year of BTC data' }), /not connected/); assert.equal((db.prepare('SELECT COUNT(*) c FROM delegations').get() as any).c, 0);
 });
 

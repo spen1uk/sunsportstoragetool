@@ -27,6 +27,7 @@ import { startDeep } from './deepresearch.ts';
 import { getDefaults } from './missionbudget.ts';
 import { fetchDigest, render as renderDigest } from './sandra.ts';
 import * as gaps from './improve/gaps.ts';
+import * as systems from './systems.ts';
 
 /**
  * The agent: one capable model reads the whole conversation and chooses its own tools, the way Claude or ChatGPT do. The code decides nothing about what a message
@@ -135,6 +136,22 @@ const TOOLS: Tool[] = [
     try { opener.saveDraft(c.db, { kind: i.kind, to: i.to, subject: i.subject, body: i.body }, c.now); } catch (e) { return `FAILED: ${(e as Error).message}`; }
     if (!i.open_now) return 'DRAFT SAVED (not sent). Show it to him; say "open it" or call this again with open_now to put it in his Mail or Messages.'; if (c.dry) return '(dry run: not opened)';
     return (await opener.openDraft(c.db, c.now)) ?? 'FAILED: nothing to open.';
+  }),
+  tool('systems', "Luke's business universe: his systems (Sun Sport Marine, Crypto Investing, Getting It Pure, Relay, Clipping, Real Estate, Boatvana, Boot Business, Baseline) with their moons, priority, head agent, this week's focus and notes. list = overview; show = one system in detail; set_focus (at most 3 systems at once; empty text clears); add_note / add_decision; add_money (income or expense in dollars); add_system / add_moon to extend it. You cannot mark a system connected or live: that only comes from a real connection.", z.object({ action: z.enum(['list', 'show', 'set_focus', 'add_note', 'add_decision', 'add_money', 'add_system', 'add_moon']), system: z.string().max(60).optional().describe('the system id or name'), text: z.string().max(600).optional(), name: z.string().max(60).optional(), dollars: z.number().optional(), money_kind: z.enum(['income', 'expense']).optional() }), (c, i) => {
+    const all = systems.list(c.db);
+    const find = (q?: string) => { const k = (q ?? '').toLowerCase().trim(); return k ? all.find((s) => s.id === k || s.name.toLowerCase() === k || s.name.toLowerCase().includes(k) || s.id.includes(k)) : undefined; };
+    try {
+      if (i.action === 'list') return all.map((s) => `- ${s.priority ? '#' + s.priority + ' ' : ''}${s.name} [id: ${s.id}] ${s.status}${s.private ? ', private' : ''}${s.paused ? ', PAUSED' : ''}; head: ${s.head || 'none'}; moons: ${s.moons.map((m) => m.name).join(', ')}${s.focus ? `; this week: ${s.focus}` : ''}`).join('\n');
+      if (i.action === 'add_system') { if (!i.name) return 'FAILED: give the system a name.'; const sid = systems.addSystem(c.db, { name: i.name, description: i.text ?? '' }); return `ADDED system ${i.name} [id: ${sid}].`; }
+      const s = find(i.system);
+      if (!s) return `FAILED: no system matching "${i.system ?? ''}". Use list.`;
+      if (i.action === 'show') { const d = systems.get(c.db, s.id)!; return `${d.name} (${d.status}${d.private ? ', private' : ''}); head: ${d.head}; ${d.description}\nMoons: ${d.moons.map((m) => `${m.name}${m.members.length ? ` (${m.members.length} agents)` : ''}`).join('; ')}\nFocus: ${d.focus || 'none'}\nGoals: ${d.goals.map((g) => g.title).join('; ') || 'none'}\nRecent notes: ${(d.log as any[]).slice(0, 5).map((l) => `${l.kind}: ${l.text}`).join(' | ') || 'none'}\nMoney this month: income $${(d.ledger.monthIncomeCents / 100).toFixed(2)}, expenses $${(d.ledger.monthExpenseCents / 100).toFixed(2)}`; }
+      if (i.action === 'set_focus') { systems.update(c.db, s.id, { focus: i.text ?? '' }); return i.text ? `FOCUS SET for ${s.name}.` : `FOCUS CLEARED for ${s.name}.`; }
+      if (i.action === 'add_note' || i.action === 'add_decision') { systems.addLog(c.db, s.id, i.action === 'add_note' ? 'note' : 'decision', i.text ?? ''); return `SAVED to ${s.name}.`; }
+      if (i.action === 'add_moon') { if (!i.name) return 'FAILED: give the moon a name.'; systems.addMoon(c.db, s.id, { name: i.name, blurb: i.text ?? '' }); return `ADDED moon ${i.name} to ${s.name}.`; }
+      if (i.action === 'add_money') { if (!i.dollars || !i.money_kind) return 'FAILED: need dollars and income or expense.'; systems.addMoney(c.db, s.id, { kind: i.money_kind, dollars: i.dollars, label: i.text || i.money_kind }, c.now); return `RECORDED ${i.money_kind} of $${i.dollars} for ${s.name}.`; }
+    } catch (e) { return `FAILED: ${(e as Error).message}`; }
+    return 'FAILED: unknown action.';
   }),
   tool('request_feature', 'When Luke asks for something you have no tool for, record it as a feature request so it can be built, and tell him plainly it is not possible yet.', z.object({ title: z.string().min(6).max(120), detail: z.string().max(600).default('') }), (c, i) => { try { gaps.file(c.db, i, 'jarvis'); return 'RECORDED as a feature request.'; } catch (e) { return `NOT RECORDED: ${(e as Error).message}`; } }),
 ];

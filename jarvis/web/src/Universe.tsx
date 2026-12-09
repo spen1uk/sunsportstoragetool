@@ -16,8 +16,18 @@ type Props = {
   active: Set<string>; navigate: (hash: string) => void; layoutVersion: number; onFlightEnd?: () => void;
 };
 
-const DEFAULTS: Pos = { ssm: { x: -40, y: 8 }, proj: { x: 38, y: 10 }, investing: { x: -22, y: -26 }, trading: { x: 22, y: -26 }, health: { x: 2, y: 30 } };
-const SYS_COLORS = [0xff8a3d, 0x4db8ff, 0xb45cff, 0x3dffc0, 0xff4fa3, 0xffd36b];
+/** Rings by priority tier: what is running now sits closest to Jarvis, what is being built in the middle, what is not started on the outside. */
+const RINGS: Record<number, [number, number]> = { 1: [38, 22], 2: [56, 30], 3: [70, 38] }, BASE: Record<number, number> = { 1: 0.75 * Math.PI, 2: 0.5 * Math.PI, 3: 0.25 * Math.PI };
+function defaultPositions(agents: Agent[]): Pos {
+  const out: Pos = {}; const mgrs = agents.filter((a) => a.role === 'manager');
+  for (const t of [1, 2, 3]) {
+    const g = mgrs.filter((a) => (a.tier ?? 3) === t).sort((a, b) => (a.priority || 99) - (b.priority || 99) || a.sort - b.sort), [rx, ry] = RINGS[t];
+    g.forEach((a, i) => { const ang = BASE[t] - (i / Math.max(1, g.length)) * Math.PI * 2; out[a.id] = { x: Math.round(Math.cos(ang) * rx), y: Math.round(Math.sin(ang) * ry) }; });
+  }
+  return out;
+}
+const DEFAULTS: Pos = {};
+const SYS_COLORS = [0xff8a3d, 0x4db8ff, 0xb45cff, 0x3dffc0, 0xff4fa3, 0xffd36b, 0x7dff6b, 0xff6b6b, 0x6bd6ff, 0xd0a0ff, 0xffb86b];
 const STATE_COLORS: Record<CoreState, number> = { idle: 0x4db8ff, working: 0x44f0d0, thinking: 0xb7a6ff, speaking: 0x9fe8ff, urgent: 0xff5a5f, blocked: 0xffb347, disconnected: 0x6a7684, paused: 0xc98a3a };
 const TILT = -0.95;
 
@@ -153,6 +163,7 @@ export function Universe(props: Props) {
   const warpEl = useRef<HTMLDivElement>(null), lbTop = useRef<HTMLDivElement>(null), lbBot = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const P = useRef(props); P.current = props;
+  const saved = useRef<Pos>({});
   const positions = useRef<Pos>({ ...DEFAULTS });
   const hovered = useRef<string | null>(null);
   const dragged = useRef(false);
@@ -161,7 +172,7 @@ export function Universe(props: Props) {
 
   // Load saved layout (shared across computers via the server). Re-run when reset.
   useEffect(() => {
-    api<Pos>('/api/layout').then((l) => { positions.current = { ...DEFAULTS, ...l }; }).catch(() => { /* defaults */ });
+    api<Pos>('/api/layout').then((l) => { saved.current = l; positions.current = { ...defaultPositions(P.current.agents), ...l }; }).catch(() => { /* defaults */ });
   }, [props.layoutVersion]);
 
   useEffect(() => {
@@ -271,6 +282,7 @@ export function Universe(props: Props) {
     const disposeSystems = () => { for (const s of systems.values()) { scene.remove(s.group); s.group.traverse((o: any) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } systems.clear(); for (const l of links.values()) { scene.remove(l); l.geometry.dispose(); } links.clear(); };
     const buildSystems = (agents: Agent[]) => {
       disposeSystems();
+      positions.current = { ...defaultPositions(agents), ...saved.current };
       const mgrs = agents.filter((a) => a.role === 'manager');
       mgrs.forEach((m, i) => {
         const color = SYS_COLORS[i % SYS_COLORS.length], planned = m.status_kind === 'planned';
@@ -528,11 +540,11 @@ export function Universe(props: Props) {
       const move = (m: PointerEvent) => {
         if (!dragged.current && Math.hypot(m.clientX - sx, m.clientY - sy) < (e.pointerType === 'touch' ? 14 : 6)) return;   // a fingertip wobbles: a tap must still open the system
         dragged.current = true; const w = api3.current?.toWorld(m.clientX, m.clientY);
-        if (w) positions.current[id] = { x: Math.max(-90, Math.min(90, w.x)), y: Math.max(-50, Math.min(50, w.y)) };
+        if (w) { positions.current[id] = { x: Math.max(-90, Math.min(90, w.x)), y: Math.max(-50, Math.min(50, w.y)) }; saved.current[id] = positions.current[id]; }
       };
       const up = () => {
         target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up);
-        if (dragged.current) { clearTimeout(saveTimer.current); saveTimer.current = window.setTimeout(() => { void api('/api/layout', 'PUT', positions.current).catch(() => {}); }, 400); }
+        if (dragged.current) { clearTimeout(saveTimer.current); saveTimer.current = window.setTimeout(() => { void api('/api/layout', 'PUT', saved.current).catch(() => {}); }, 400); }
       };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
     },

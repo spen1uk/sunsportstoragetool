@@ -25,39 +25,10 @@ import { BrowserPage } from './browser.tsx';
 import { CalendarWritePanel } from './calwrite.tsx';
 import { WorkspacePage } from './workspace.tsx';
 import { BriefingsPage, OvernightPage, ModeControl, Notifications } from './today.tsx';
+import { SideNav, SystemsPage, SystemPage, NAV_FLAT } from './systems.tsx';
 import { TasksPage, ReviewPage, ApprovalsPage, MemoryPage, ConnectionsPage, ActivityPage, SettingsPage, PlannedPage } from './pages.tsx';
 
-export const NAV: { hash: string; label: string; planned?: string }[] = [
-  { hash: '#/command', label: 'Command Center' },
-  { hash: '#/search', label: 'Search' },
-  { hash: '#/life', label: 'My Life' },
-  { hash: '#/workspace', label: 'Modular Workspace' },
-  { hash: '#/agents', label: 'Agents' },
-  { hash: '#/foundry', label: 'Agent Foundry' },
-  { hash: '#/browser', label: 'Jarvis Browser' },
-  { hash: '#/universe', label: 'Agent Universe' },
-  { hash: '#/tasks', label: 'Tasks & Projects' },
-  { hash: '#/goals', label: 'Goals' },
-  { hash: '#/learn', label: 'Learn' },
-  { hash: '#/calendar', label: 'Calendar' },
-  { hash: '#/notes', label: 'Notes' },
-  { hash: '#/briefings', label: 'Briefings' },
-  { hash: '#/overnight', label: 'Overnight Plan' },
-  { hash: '#/research', label: 'Prometheus' },
-  { hash: '#/missions', label: 'Missions' },
-  { hash: '#/review', label: 'Ready for Review' },
-  { hash: '#/approvals', label: 'Approvals' },
-  { hash: '#/memory', label: 'Memory' },
-  { hash: '#/knowledge', label: 'Knowledge' },
-  { hash: '#/connections', label: 'Connections' },
-  { hash: '#/skills', label: 'Skills' },
-  { hash: '#/models', label: 'Models' },
-  { hash: '#/integrations', label: 'Integrations' },
-  { hash: '#/improve', label: 'Improvements' },
-  { hash: '#/permissions', label: 'Permissions' },
-  { hash: '#/activity', label: 'Activity' },
-  { hash: '#/settings', label: 'Settings' },
-];
+export const NAV = NAV_FLAT;
 
 function useHash() {
   const [h, setH] = useState(location.hash || '#/command');
@@ -180,12 +151,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <StopButton reload={reload} />
         <button onClick={onLogout}>Lock</button>
       </header>
-      <nav className="sidenav" aria-label="Main">
-        {NAV.map((n) => {
-          const cur = n.hash === hash || (n.hash === '#/universe' && isUniverse && !isCore);
-          return <a key={n.hash} href={n.hash} aria-current={cur ? 'page' : undefined} className={n.planned ? 'planned' : ''}>{n.label}{n.planned && <small>planned</small>}</a>;
-        })}
-      </nav>
+      <SideNav hash={hash} st={st} isUniverse={isUniverse} />
       <main className="main">
         {isUniverse && st && (
           <section className={`stage ${isCore ? 'core-mode' : ''}`} aria-label={isCore ? 'Jarvis command center' : 'Agent universe'}>
@@ -211,6 +177,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </section>
         )}
         {!isUniverse && pageNav?.planned && <PlannedPage title={pageNav.label} text={pageNav.planned} />}
+        {hash === '#/systems' && <SystemsPage />}
+        {hash.startsWith('#/biz/') && <SystemPage id={hash.split('/')[2]} />}
         {hash === '#/life' && <LifePage />}
         {hash === '#/workspace' && st && <WorkspacePage st={st} convo={convo} />}
         {hash === '#/calendar' && <><CalendarPage /><CalendarWritePanel /></>}

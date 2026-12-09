@@ -18,12 +18,14 @@ const chicago = (t: number) => new Date(t).toLocaleString('en-US', { timeZone: '
  * the briefing's urgent items, contact mode, budget. Demo records are excluded. The model can read this and nothing else:
  * it still has no tools, so it cannot change any of it. Capped in size so it stays cheap (≈ a few hundred tokens).
  */
+import { summaryLines as systemsSummary } from './systems.ts';
 export function buildContext(db: DB, now = Date.now(), channel = 'dashboard'): string {
   const L: string[] = [];
   const mode = getMode(db, now), d = decideContact(now, { mode: mode.mode });
   L.push(`Now: ${chicago(now)} (America/Chicago). Contact mode: ${mode.mode} (${d.hold ? 'interruptions held' : `channels: ${d.channels.join(', ')}`}).${isPaused(db) ? ' JARVIS IS PAUSED: no new automated work.' : ''}`);
   const b = budget(db); L.push(`Monthly budget: ${Math.round(b.pctCommitted * 100)}% committed (${b.level}).`);
 
+  try { const sl = systemsSummary(db); if (sl.length) L.push("LUKE'S BUSINESSES (priority order; status is only what is really connected):\n" + sl.map((t) => `- ${t}`).join('\n')); } catch { /* optional */ }
   const br = buildBriefing(db, now);
   const urgent = br.sections[0].items.map((i) => clean(i.text, 200)).slice(0, 6); if (urgent.length) L.push('URGENT / DECISIONS:\n' + urgent.map((t) => `- ${t}`).join('\n'));
   const upd = br.sections[1].items.map((i) => clean(i.text, 160)).slice(0, 5); if (upd.length) L.push('UPDATES:\n' + upd.map((t) => `- ${t}`).join('\n'));

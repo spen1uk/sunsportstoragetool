@@ -25,8 +25,10 @@ export function Detail({ st, route, navigate }: { st: AppState; route: Route; na
       <div className="detail glass">
         <h2>{sys.name}</h2><Badge a={sys} />
         <p>{sys.description}</p>
-        <h3>Departments</h3>
-        {emps.length === 0 ? <p className="muted">No employee agents exist for this system yet.</p> :
+        {sys.head && <p className="small muted">Head agent: {sys.head}{sys.private ? ' · Private' : ''}{sys.focus ? ` · This week: ${sys.focus}` : ''}</p>}
+        <p className="small"><a href={`#/biz/${sys.id}`}>Open the {sys.name} page</a></p>
+        <h3>Parts (moons)</h3>
+        {emps.length === 0 ? <p className="muted">No parts have been added to this business yet.</p> :
           <ul className="plain">{emps.map((e) => <li key={e.id}><a href={`#/dept/${e.id}`}>{e.name}</a> <Badge a={e} small /></li>)}</ul>}
         {sys.status_kind === 'planned' && <p className="note">Performance, deadlines and reports will appear only after a real connection is established and tested.</p>}
       </div>
@@ -40,22 +42,25 @@ const CLAIM: Record<string, [string, string]> = {
   built: ['Claimed built', 'claim-built'], partial: ['Claimed partial', 'claim-partial'], not_built: ['Claimed not built', 'claim-not'],
   new: ['Proposed (new)', 'claim-new'], later: ['Later', 'claim-later'], jarvis: ['Done by Jarvis', 'claim-jarvis'], unstated: ['Status not stated', 'claim-later'],
 };
-type Member = { name: string; does: string; claimed: string; note?: string };
+type Member = { name: string; does: string; claimed: string; note?: string; group?: string };
 
 function Members({ raw }: { raw?: string }) {
   let list: Member[] = []; try { list = JSON.parse(raw ?? '[]'); } catch { /* none */ }
   if (!list.length) return null;
   return (
     <>
-      <h3>Agents in this group</h3>
-      <ul className="members">
-        {list.map((m) => { const [label, cls] = CLAIM[m.claimed] ?? ['', '']; return (
-          <li key={m.name}>
-            <div className="row wrap"><strong className="grow">{m.name}</strong><span className={`badge sm ${cls}`}>{label}</span></div>
-            <div className="small">{m.does}</div>
-            {m.note && <div className="muted small">{m.note}</div>}
-          </li>); })}
-      </ul>
+      <h3>Agents in this part</h3>
+      {[...new Set(list.map((m) => m.group ?? ''))].map((g) => (
+        <div key={g}>{g && <h3>{g}</h3>}
+          <ul className="members">
+            {list.filter((m) => (m.group ?? '') === g).map((m) => { const [label, cls] = CLAIM[m.claimed] ?? ['', '']; return (
+              <li key={m.name}>
+                <div className="row wrap"><strong className="grow">{m.name}</strong><span className={`badge sm ${cls}`}>{label}</span></div>
+                <div className="small">{m.does}</div>
+                {m.note && <div className="muted small">{m.note}</div>}
+              </li>); })}
+          </ul>
+        </div>))}
       <p className="muted small">Statuses are what you told me about your own system. Jarvis has not verified any of them: nothing is connected yet.</p>
     </>
   );

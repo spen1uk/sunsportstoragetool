@@ -81,6 +81,7 @@ export async function fetchDigest(db: DB, o: { fresh?: boolean; at?: number } = 
   setMeta(db, 'sandra:last', JSON.stringify({ at, status: r.status, expiresAt: r.expiresAt ?? null }));
   audit(db, 'jarvis', 'sandra.digest', '', { status: r.status });
   db.prepare("UPDATE connections SET status=?, last_sync=? WHERE id='sandra'").run(r.status === 'ok' ? 'connected' : 'planned', r.status === 'ok' ? new Date(at).toISOString() : null);
+  db.prepare("UPDATE agents SET status_kind=? WHERE id='ssm' AND status_kind IN ('planned','connected','stale')").run(r.status === 'ok' ? 'connected' : ((db.prepare("SELECT status_kind s FROM agents WHERE id='ssm'").get() as { s?: string } | undefined)?.s === 'planned' ? 'planned' : 'stale'));
   if (r.status === 'ok') cache = { at, r };
   return r;
 }
