@@ -22,7 +22,7 @@ case "${1:-}" in
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>$(esc "$NODE")</string><string>$(esc "$DIR")/server/index.ts</string></array>
   <key>WorkingDirectory</key><string>$(esc "$DIR")</string>
-  <key>EnvironmentVariables</key><dict><key>JARVIS_PORT</key><string>$PORT</string></dict>
+  <key>EnvironmentVariables</key><dict><key>JARVIS_PORT</key><string>$PORT</string><key>JARVIS_SUPERVISED</key><string>1</string><key>PATH</key><string>$(esc "$(dirname "$NODE")"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>

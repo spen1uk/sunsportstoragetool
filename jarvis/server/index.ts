@@ -23,6 +23,7 @@ import { syncCalendar, sources } from './calendar.ts';
 import { syncNotes } from './notes.ts';
 import { isMac } from './mac.ts';
 import { backupSavedPersona } from './persona.ts';
+import { check as updaterCheck } from './updater.ts';
 import { indexAll as indexMeaning } from './embed.ts';
 import path from 'node:path';
 import { bus } from './events.ts';
@@ -37,7 +38,7 @@ try { backupSavedPersona(db, path.join(config.dataDir, 'backups')); } catch { /*
 backfillCategories(db);
 if (!isConfigured(db)) { console.error('Not set up yet. Run: npm run setup'); process.exit(1); }
 if (config.host !== '127.0.0.1' && config.host !== 'localhost') console.warn('WARNING: binding to a non-loopback address. Put TLS and a reverse proxy in front; never expose this port directly.');
-const version = (() => { try { return execFileSync('git', ['log', '-1', '--format=%h %s'], { cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 3000 }).trim().slice(0, 90); } catch { return 'unknown'; } })();
+const version = (() => { try { return execFileSync('git', ['log', '-1', '--format=%h %s'], { cwd: path.resolve(import.meta.dirname, '..'), encoding: 'utf8', timeout: 3000 }).trim().slice(0, 90); } catch { return 'unknown'; } })();
 createServer(db).listen(config.port, config.host, () => console.log(`Jarvis API on http://${config.host}:${config.port}\nVersion: ${version}`));
 if (process.env.JARVIS_EMBEDDED_WORKER !== '0') { startWorker(db); console.log('Embedded worker started (set JARVIS_EMBEDDED_WORKER=0 and run `npm run worker` separately to split).'); }
 
@@ -49,6 +50,7 @@ setInterval(() => void triggerTick(db).catch((e) => console.error('[triggers]', 
 // Missions: plan, start, watch and finish research missions (cheap, no model call unless a step needs planning or a review).
 let missionBusy = false; const missionTick = () => { if (missionBusy) return; missionBusy = true; void missions.tick(db).then(() => syncDelegations(db)).catch((e) => console.error('[missions]', (e as Error).message)).finally(() => { missionBusy = false; }); };
 setInterval(() => void indexMeaning(db).catch(() => { /* Ollama off: words only */ }), 5 * 60_000);   // keeps the meaning index current
+setInterval(() => void updaterCheck(db).catch(() => { /* offline: the Settings card says so */ }), 6 * 3_600_000); setTimeout(() => void updaterCheck(db).catch(() => {}), 20_000);   // looks for a new version a few times a day (a git fetch only)
 setInterval(missionTick, 30_000); setTimeout(missionTick, 3_000);
 // Read-only copy of the chosen Apple Calendar / Notes, refreshed every 15 minutes while Jarvis runs on the Mac (no network, no model calls).
 const macSync = async () => { for (const [k, f] of [['calendar', syncCalendar], ['notes', syncNotes]] as const) { if (sources(db, k).some((x) => x.enabled)) await f(db).catch((e) => console.error(`[${k}]`, (e as Error).message)); } };

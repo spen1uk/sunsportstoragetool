@@ -101,9 +101,11 @@ export function SystemsPage() {
 }
 
 // ---------------- one system ----------------
+const SUGGESTED: Record<string, string> = { ssm: ['Sales & leads: open leads, quotes, deals closed', 'Inventory: boats on the lot, new and used, trade-ins and pricing', 'Service: work orders, scheduling, wait times', 'Parts: stock, orders, margins', 'Storage: heated, cold and outdoor units, occupancy, renewals, waitlist', 'Seasonal jobs: winterizing, shrink wrap, spring launch', 'Marketing: ads, social posts, email', 'Website: traffic, leads from the site, listings, uptime', 'Reviews & reputation: new reviews and replies', 'Customer messaging: texts and follow-ups (Relay)', 'Finance & cash: revenue, margins, money owed', 'Team: schedule, hiring, training', 'Vendors & brands: manufacturers, warranties, floor-plan lenders', 'Expansion: new locations'].join('\n') };
 export function SystemPage({ id }: { id: string }) {
   const { data: s, reload } = useLive<any>(() => api(`/api/systems/${id}`), ['system', 'goals']);
   const a = useAction(); const [focus, setFocus] = useState<string | null>(null), [head, setHead] = useState<string | null>(null), [note, setNote] = useState(''), [kind, setKind] = useState<'note' | 'decision'>('note');
+  const [bulk, setBulk] = useState(''), [bulkMsg, setBulkMsg] = useState(''), [editing, setEditing] = useState<{ id: string; name: string; blurb: string } | null>(null);
   const [mn, setMn] = useState(''), [mb, setMb] = useState(''), [money, setMoney] = useState({ kind: 'income', dollars: '', label: '' }), [brief, setBrief] = useState(''), [copied, setCopied] = useState(false);
   if (!s) return <section className="page"><h1>Business</h1><p className="muted">Loading…</p></section>;
   const patch = (b: object) => a.run(async () => { await api(`/api/systems/${id}`, 'PATCH', b); await reload(); });
@@ -143,11 +145,24 @@ export function SystemPage({ id }: { id: string }) {
       <div className="glass pad section"><h2>Parts ({s.moons.length})</h2>
         {s.moons.map((m: any) => (
           <details key={m.id} className="moon"><summary><b>{m.name}</b> <span className={`badge sm ${m.status}`}>{STATUS[m.status] ?? m.status}</span> <a className="small" href={`#/dept/${m.id}`}>see in the universe</a></summary>
-            <p className="small">{m.blurb}</p>
+            {editing && editing.id === m.id ? ((ed) => (
+              <div className="row wrap"><input value={ed.name} onChange={(e) => setEditing({ ...ed, name: e.target.value })} maxLength={60} aria-label="Part name" /><input className="grow" value={ed.blurb} onChange={(e) => setEditing({ ...ed, blurb: e.target.value })} maxLength={500} aria-label="What Jarvis watches here" />
+                <button className="primary" disabled={ed.name.trim().length < 2} onClick={() => a.run(async () => { await api(`/api/systems/${id}/moons/${m.id}`, 'PATCH', { name: ed.name, blurb: ed.blurb }); setEditing(null); await reload(); })}>Save</button><button onClick={() => setEditing(null)}>Cancel</button></div>
+            ))(editing) : (<>
+              <p className="small">{m.blurb || <span className="muted">No description yet.</span>}</p>
+              <div className="row wrap"><button onClick={() => setEditing({ id: m.id, name: m.name, blurb: m.blurb })}>Edit</button><button className="danger" onClick={() => { if (confirm(`Remove "${m.name}" from ${s.name}?`)) void a.run(async () => { await api(`/api/systems/${id}/moons/${m.id}`, 'DELETE'); await reload(); }); }}>Remove</button></div>
+            </>)}
             {members(m).length > 0 && byGroup(members(m)).map(([g, list]) => <div key={g}>{g && <h3>{g}</h3>}<ul className="plain small">{list.map((x) => <li key={x.name}><b>{x.name}</b>: {x.does}{x.note ? <span className="muted"> {x.note}</span> : null}</li>)}</ul></div>)}
           </details>))}
         <div className="row wrap"><input value={mn} onChange={(e) => setMn(e.target.value)} placeholder="Add a part (moon)" maxLength={60} aria-label="New part" /><input className="grow" value={mb} onChange={(e) => setMb(e.target.value)} placeholder="What it is (optional)" maxLength={300} aria-label="What it is" />
           <button disabled={mn.trim().length < 2} onClick={() => a.run(async () => { await api(`/api/systems/${id}/moons`, 'POST', { name: mn, blurb: mb }); setMn(''); setMb(''); await reload(); })}>Add part</button></div>
+        <details className="section"><summary><b>Add several parts at once</b></summary>
+          <p className="muted small">One per line, like <i>Inventory: boats on the lot and trade-ins</i>. Parts that already exist are skipped. Everything you add can be edited or removed above, and stays in your own Jarvis.</p>
+          <textarea value={bulk} onChange={(e) => setBulk(e.target.value)} rows={7} placeholder={'Inventory: boats on the lot, new and used\nStorage: heated, cold and outdoor units, occupancy, renewals\nWebsite: traffic, leads, listings'} aria-label="Parts, one per line" style={{ width: '100%' }} />
+          <div className="row wrap"><button className="primary" disabled={bulk.trim().length < 2} onClick={() => a.run(async () => { const r = await api<{ added: string[]; skipped: string[]; full: boolean }>(`/api/systems/${id}/moons/bulk`, 'POST', { text: bulk }); setBulkMsg(`Added ${r.added.length}${r.added.length ? `: ${r.added.join(', ')}` : ''}.${r.skipped.length ? ` Skipped ${r.skipped.length} (already there or no room): ${r.skipped.join(', ')}.` : ''}${r.full ? ' A business can have at most 14 parts.' : ''}`); setBulk(''); await reload(); })}>Add them</button>
+            {SUGGESTED[id] && <button onClick={() => setBulk(SUGGESTED[id])}>Fill with my suggested list</button>}</div>
+          {bulkMsg && <p className="ok small" role="status">{bulkMsg}</p>}
+        </details>
       </div>
       <div className="grid2 section">
         <div className="glass pad"><h2>Goals</h2>{s.goals.length === 0 ? <p className="muted small">No goals for this business yet. Tell Jarvis: "start a goal for {s.name}…" or add one on the <a href="#/goals">Goals</a> page.</p> : <ul className="plain small">{s.goals.map((g: any) => <li key={g.id}>{g.title} <span className="muted">{g.status}</span></li>)}</ul>}</div>
@@ -161,3 +176,32 @@ export function SystemPage({ id }: { id: string }) {
   );
 }
 void usd;
+
+// ---------------- updates without Terminal ----------------
+export function UpdatePill() {
+  const [behind, setBehind] = useState(0);
+  useEffect(() => { const f = () => api<any>('/api/update').then((u) => setBehind(u.ok ? u.behind : 0)).catch(() => {}); f(); const t = setInterval(f, 30 * 60_000); return () => clearInterval(t); }, []);
+  return behind > 0 ? <a className="pill warn" href="#/settings" title="A new version of Jarvis is ready">Update available</a> : null;
+}
+export function UpdateCard() {
+  const { data, reload } = useLive<any>(() => api('/api/update'), []); const a = useAction(); const [pw, setPw] = useState(''), [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => { void api('/api/update/check', 'POST').then(() => reload()).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
+  const confirm1 = async () => { if (pw) { await api('/api/stepup', 'POST', { passphrase: pw }); setPw(''); } else { const { stepUpWithPasskey } = await import('./passkey.ts'); await stepUpWithPasskey(); } };
+  const waitBack = async () => { for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, 2000)); try { const r = await fetch('/api/me'); if (r.ok) { location.reload(); return; } } catch { /* still restarting */ } } setMsg({ ok: false, t: 'Jarvis has not come back yet. Give it another minute and refresh the page. If it does not return, double-click "Jarvis.command" in the jarvis folder.' }); setBusy(false); };
+  const go = (path: string) => a.run(async () => { setBusy(true); setMsg(null); try { await confirm1(); const r = await api<{ ok: boolean; message: string; restarting: boolean }>(path, 'POST'); setMsg({ ok: r.ok, t: r.message + (r.restarting ? ' Restarting Jarvis…' : '') }); if (r.restarting) { void waitBack(); return; } await reload(); } finally { setBusy(false); } });
+  return (
+    <div className="glass pad"><h2>Updates</h2><Err m={a.err} />
+      {!data.ok ? <p className="small warn">{data.error ?? 'I have not checked yet.'}</p> : data.behind === 0 ? <p className="small ok">Jarvis is up to date (version {data.current}).</p> : <>
+        <p className="small"><b>{data.behind} update{data.behind === 1 ? '' : 's'} ready.</b> What is new:</p>
+        <ul className="plain small">{data.commits.slice(0, 8).map((c: any) => <li key={c.hash}>{c.subject}</li>)}{data.commits.length > 8 && <li className="muted">…and {data.commits.length - 8} more</li>}</ul>
+        {(data.dirty || data.ahead > 0) && <p className="small warn">This copy has local changes, so I cannot update it by myself. Tell Claude Code.</p>}</>}
+      <div className="row wrap"><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Passphrase (blank to use your passkey)" aria-label="Passphrase" autoComplete="current-password" />
+        <button className="primary" disabled={busy || !data.ok || data.behind === 0 || data.dirty || data.ahead > 0} onClick={() => void go('/api/update/apply')}>Update now</button>
+        <button disabled={busy} onClick={() => a.run(async () => { setMsg(null); await api('/api/update/check', 'POST'); await reload(); })}>Check again</button>
+        {data.canUndo && <button disabled={busy} onClick={() => { if (confirm('Go back to the version before the last update?')) void go('/api/update/undo'); }}>Undo last update</button>}</div>
+      <p className="muted small">Updating needs your passkey or passphrase. Jarvis restarts by itself{data.supervised ? '' : ' (start-at-login is not set up on this Mac, so it restarts in the background; to set it up, double-click "Set up Jarvis.command")'}. If anything fails, it puts Jarvis back exactly as it was.</p>
+      {msg && <p className={msg.ok ? 'ok small' : 'err small'} role="status">{msg.t}</p>}
+    </div>
+  );
+}

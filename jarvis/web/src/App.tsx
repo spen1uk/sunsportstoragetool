@@ -25,7 +25,7 @@ import { BrowserPage } from './browser.tsx';
 import { CalendarWritePanel } from './calwrite.tsx';
 import { WorkspacePage } from './workspace.tsx';
 import { BriefingsPage, OvernightPage, ModeControl, Notifications } from './today.tsx';
-import { SideNav, SystemsPage, SystemPage, NAV_FLAT } from './systems.tsx';
+import { SideNav, SystemsPage, SystemPage, NAV_FLAT, UpdatePill } from './systems.tsx';
 import { TasksPage, ReviewPage, ApprovalsPage, MemoryPage, ConnectionsPage, ActivityPage, SettingsPage, PlannedPage } from './pages.tsx';
 
 export const NAV = NAV_FLAT;
@@ -144,6 +144,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         {st?.pause.paused && <span className="pill warn">PAUSED{st.pause.inflight ? ` · ${st.pause.inflight} in flight` : ''}</span>}
         {st && <span className={`pill ${st.budget.level === 'ok' ? '' : 'warn'}`} title={st.budget.note}>{usd(st.budget.committedMicroUsd)} / {usd(st.budget.capMicroUsd)} this month</span>}
         {st && st.counts.approvals > 0 && <a className="pill warn" href="#/approvals">{st.counts.approvals} approval{st.counts.approvals > 1 ? 's' : ''} pending</a>}
+        <UpdatePill />
         <span className="grow" />
         <ModeControl />
         <Notifications navigate={navigate} />

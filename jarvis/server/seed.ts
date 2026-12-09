@@ -1,4 +1,4 @@
-import { type DB, now } from './db.ts';
+import { type DB, now, getMeta } from './db.ts';
 import { createMilestone, linkTask, completeMilestone } from './milestones.ts';
 import { SYSTEMS } from './roster.ts';
 
@@ -14,7 +14,8 @@ export function seedStructure(db: DB) {
   // once a real connection moves it to connected/stale/etc., seeding never overwrites its status or text. Focus, pause and anything Luke added himself are never touched.
   const up = db.prepare(`INSERT INTO agents(id,name,role,parent_id,status_kind,description,sort,members,head,tier,priority,private,depends_on) VALUES(?,?,?,?, 'planned',?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description, sort=excluded.sort, members=excluded.members, parent_id=excluded.parent_id, head=excluded.head, tier=excluded.tier, priority=excluded.priority, private=excluded.private, depends_on=excluded.depends_on WHERE agents.status_kind='planned' AND agents.user_made=0`);
-  for (const sp of SYSTEMS) { up.run(sp.id, sp.name, 'manager', 'jarvis', sp.description, sp.priority, '[]', sp.head, sp.tier, sp.priority, sp.private ? 1 : 0, JSON.stringify(sp.dependsOn ?? [])); sp.moons.forEach((mo, i) => up.run(mo.id, mo.name, 'employee', sp.id, mo.blurb, i, JSON.stringify(mo.members), '', sp.tier, 0, sp.private ? 1 : 0, '[]')); }
+  const gone = new Set<string>((() => { try { return JSON.parse(getMeta(db, 'systems:removed') || '[]'); } catch { return []; } })());   // parts Luke removed stay removed
+  for (const sp of SYSTEMS) { up.run(sp.id, sp.name, 'manager', 'jarvis', sp.description, sp.priority, '[]', sp.head, sp.tier, sp.priority, sp.private ? 1 : 0, JSON.stringify(sp.dependsOn ?? [])); sp.moons.forEach((mo, i) => { if (!gone.has(mo.id)) up.run(mo.id, mo.name, 'employee', sp.id, mo.blurb, i, JSON.stringify(mo.members), '', sp.tier, 0, sp.private ? 1 : 0, '[]'); }); }
 
   const cn = db.prepare('INSERT OR IGNORE INTO connections(id,name,kind,status,scopes,note) VALUES(?,?,?,?,?,?)');
   cn.run('web-research', 'Web research (allow-listed https)', 'research', 'connected', 'fetch: allow-listed hosts only', 'Each new domain requires your approval. SSRF-protected.');

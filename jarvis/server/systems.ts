@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type DB, id as newId } from './db.ts';
+import { type DB, id as newId, getMeta, setMeta } from './db.ts';
 import { audit } from './audit.ts';
 import { publish } from './events.ts';
 import { looksSecret } from './memory.ts';
@@ -61,6 +61,33 @@ export function addMoon(db: DB, sid: string, raw: unknown) {
   let mid = `${sid}-${slug(v.name)}`; if (db.prepare('SELECT 1 FROM agents WHERE id=?').get(mid)) mid += `-${Math.floor(Math.random() * 900 + 100)}`;
   db.prepare("INSERT INTO agents(id,name,role,parent_id,status_kind,description,sort,members,tier,private,user_made) VALUES(?,?,'employee',?,'planned',?,?,'[]',?,?,1)").run(mid, clean(v.name, 60), sid, clean(v.blurb, 500), n, a.tier, a.private);
   audit(db, 'luke', 'system.moon_added', mid, { system: sid }); publish({ type: 'system' }); return mid;
+}
+
+export const REMOVED_KEY = 'systems:removed';
+export const removedMoons = (db: DB): string[] => { try { const v = JSON.parse(getMeta(db, REMOVED_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+/** Paste a list, one part per line: "Inventory: boats on the lot and trade-ins". Bullets and numbers are ignored; parts that already exist are skipped. */
+export function addMoons(db: DB, sid: string, text: string): { added: string[]; skipped: string[]; full: boolean } {
+  const a = row(db, sid); if (!a) throw new Error('No such system.');
+  const have = new Set((db.prepare('SELECT name FROM agents WHERE parent_id=?').all(sid) as { name: string }[]).map((r) => r.name.toLowerCase())); const out = { added: [] as string[], skipped: [] as string[], full: false };
+  for (const raw of text.split('\n').slice(0, 40)) {
+    const line = raw.replace(/^\s*(?:[-*•–]|\d+[.)])\s*/, '').trim(); if (line.length < 2) continue; const m = line.match(/^(.{2,60}?)\s*(?:[:—–]|\s-\s)\s*(.+)$/), name = clean(m ? m[1] : line, 60), blurb = clean(m ? m[2] : '', 500);
+    if (have.has(name.toLowerCase())) { out.skipped.push(name); continue; }
+    try { addMoon(db, sid, { name, blurb }); have.add(name.toLowerCase()); out.added.push(name); } catch (e) { if (/at most 14/.test((e as Error).message)) { out.full = true; out.skipped.push(name); } else out.skipped.push(name); }
+  }
+  return out;
+}
+export function editMoon(db: DB, sid: string, mid: string, raw: unknown) {
+  const m = db.prepare("SELECT * FROM agents WHERE id=? AND parent_id=? AND role='employee'").get(mid, sid) as any; if (!m) throw new Error('No such part.');
+  const v = z.object({ name: z.string().min(2).max(60).optional(), blurb: z.string().max(500).optional() }).strict().parse(raw); refuse(db, `${v.name ?? ''} ${v.blurb ?? ''}`);
+  if (v.name !== undefined) db.prepare('UPDATE agents SET name=? WHERE id=?').run(clean(v.name, 60), mid); if (v.blurb !== undefined) db.prepare('UPDATE agents SET description=? WHERE id=?').run(clean(v.blurb, 500), mid);
+  audit(db, 'luke', 'system.moon_edited', mid); publish({ type: 'system' });
+}
+/** Removing a built-in part is remembered, so the next start does not put it back. Goals that pointed at it move up to the business. */
+export function removeMoon(db: DB, sid: string, mid: string): boolean {
+  const m = db.prepare("SELECT * FROM agents WHERE id=? AND parent_id=? AND role='employee'").get(mid, sid) as any; if (!m) return false;
+  db.prepare('UPDATE goals SET owner_agent=? WHERE owner_agent=?').run(sid, mid); db.prepare('DELETE FROM agents WHERE id=?').run(mid);
+  if (!m.user_made) setMeta(db, REMOVED_KEY, JSON.stringify([...new Set([...removedMoons(db), mid])]));
+  audit(db, 'luke', 'system.moon_removed', mid, { system: sid }); publish({ type: 'system' }); return true;
 }
 export function addLog(db: DB, sid: string, kind: 'note' | 'decision', text: string) {
   if (!row(db, sid)) throw new Error('No such system.'); const t = clean(text, 600); if (t.length < 3) throw new Error('Write a little more.'); refuse(db, t);

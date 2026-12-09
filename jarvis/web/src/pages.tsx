@@ -5,6 +5,7 @@ import { ProjectsPanel } from './projects.tsx';
 import { MemorySuggestions } from './memsug.tsx';
 import { PasskeyCard, BackupCard, HealthCard, DevicesCard, StandingCard, WebSearchCard } from './passkeycard.tsx';
 import { BreakdownBox } from './goals.tsx';
+import { UpdateCard } from './systems.tsx';
 import { passkeySupported, stepUpWithPasskey } from './passkey.ts';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -365,6 +366,7 @@ export function SettingsPage(p: { st: AppState; reload: () => void; quality: str
   const { data: led, reload } = useLive<any>(() => api('/api/budget'), ['budget']);
   return (
     <section className="page"><h1>Settings</h1><Err m={a.err} />{msg && <p className="ok">{msg}</p>}
+      <UpdateCard />
       <ChatBrainCard />
       <div className="grid2">
         <div className="glass pad"><h2>Safety</h2>
