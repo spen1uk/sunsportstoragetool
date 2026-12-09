@@ -26,7 +26,8 @@
     "backup:drill": "node server/backup-run.ts drill",
     "backup:restore": "node server/backup-run.ts restore",
     "secret:migrate": "node server/secret-migrate.ts",
-    "check:chat": "node server/chat-check.ts"
+    "check:chat": "node server/chat-check.ts",
+    "trace:start": "node scripts/startup-trace.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.133.0",
