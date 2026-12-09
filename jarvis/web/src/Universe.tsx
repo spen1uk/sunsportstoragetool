@@ -16,17 +16,27 @@ type Props = {
   active: Set<string>; navigate: (hash: string) => void; layoutVersion: number; onFlightEnd?: () => void;
 };
 
-/** Rings by priority tier: what is running now sits closest to Jarvis, what is being built in the middle, what is not started on the outside. */
+/**
+ * Layout, by theme. Boats on the left (Sun Sport Marine with Relay and Boatvana close by), money and content on the right (Crypto, Getting It Pure, Clipping),
+ * Jarvis's own projects above the core, and the later businesses around the edge. Anything Luke adds himself goes on rings by priority tier.
+ */
+const THEMED: Pos = {
+  ssm: { x: -38, y: 6 }, relay: { x: -26, y: -22 }, boatvana: { x: -64, y: 26 },
+  crypto: { x: 38, y: 16 }, gip: { x: 32, y: -12 }, clipping: { x: 66, y: 0 },
+  proj: { x: 6, y: 26 }, realestate: { x: -16, y: 36 }, boot: { x: 12, y: -34 }, baseline: { x: -62, y: -28 },
+};
 const RINGS: Record<number, [number, number]> = { 1: [38, 22], 2: [56, 30], 3: [70, 38] }, BASE: Record<number, number> = { 1: 0.75 * Math.PI, 2: 0.5 * Math.PI, 3: 0.25 * Math.PI };
 function defaultPositions(agents: Agent[]): Pos {
   const out: Pos = {}; const mgrs = agents.filter((a) => a.role === 'manager');
+  for (const a of mgrs) if (THEMED[a.id]) out[a.id] = THEMED[a.id];
   for (const t of [1, 2, 3]) {
-    const g = mgrs.filter((a) => (a.tier ?? 3) === t).sort((a, b) => (a.priority || 99) - (b.priority || 99) || a.sort - b.sort), [rx, ry] = RINGS[t];
-    g.forEach((a, i) => { const ang = BASE[t] - (i / Math.max(1, g.length)) * Math.PI * 2; out[a.id] = { x: Math.round(Math.cos(ang) * rx), y: Math.round(Math.sin(ang) * ry) }; });
+    const g = mgrs.filter((a) => !THEMED[a.id] && (a.tier ?? 3) === t).sort((a, b) => (a.priority || 99) - (b.priority || 99) || a.sort - b.sort), [rx, ry] = RINGS[t];
+    g.forEach((a, i) => { const ang = BASE[t] - (i / Math.max(1, g.length)) * Math.PI * 2 + 0.4; out[a.id] = { x: Math.round(Math.cos(ang) * rx), y: Math.round(Math.sin(ang) * ry) }; });
   }
   return out;
 }
 const DEFAULTS: Pos = {};
+const SUN_BY_ID: Record<string, number> = { ssm: 0xff8a3d, crypto: 0xb45cff, gip: 0x3dffc0, relay: 0xff4fa3, clipping: 0xffd36b, realestate: 0x7dff6b, boatvana: 0x4db8ff, boot: 0xd9964a, baseline: 0xff6b6b, proj: 0x6bd6ff };
 const SYS_COLORS = [0xff8a3d, 0x4db8ff, 0xb45cff, 0x3dffc0, 0xff4fa3, 0xffd36b, 0x7dff6b, 0xff6b6b, 0x6bd6ff, 0xd0a0ff, 0xffb86b];
 const STATE_COLORS: Record<CoreState, number> = { idle: 0x4db8ff, working: 0x44f0d0, thinking: 0xb7a6ff, speaking: 0x9fe8ff, urgent: 0xff5a5f, blocked: 0xffb347, disconnected: 0x6a7684, paused: 0xc98a3a };
 const TILT = -0.95;
@@ -46,6 +56,7 @@ function sunTexture(color: number) {
   const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; return t;
 }
 
+const hashStr = (t: string) => { let h = 7; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return h; };
 const NOISE = `
 float h3(vec3 p){ p=fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float n3(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
@@ -117,21 +128,52 @@ function atmosphereMaterial(color: number, strength = 1) {
   });
 }
 
-/** Detailed worlds. 'gas' = swirling storm bands (the blue giant); 'lava' = dark rock, glowing fissures, night-side city lights (the ember worlds). Lit from the system's sun. */
-function planetMaterial(a: THREE.Color, b: THREE.Color, kind: 'gas' | 'lava', planned: boolean) {
+/**
+ * Ten kinds of world, so no two neighbours look alike: 0 banded gas giant, 1 lava world, 2 ocean world with clouds and ice caps, 3 desert, 4 ice world,
+ * 5 crystal (glowing cells), 6 cratered rock, 7 storm giant with a great spot, 8 toxic swirl, 9 pearl (iridescent). Each is lit by its own sun.
+ */
+const KIND_ATMOS = [0x3a7bff, 0xff7a2a, 0x6ab8ff, 0xffb070, 0xcfeaff, 0xd070ff, 0x909090, 0xff9060, 0xb8ff60, 0xffc8f0];
+const KIND_ATMOS_K = [1, 1, 1.1, 0.7, 1.1, 1.1, 0.25, 0.9, 1.2, 1];
+function palette(kind: number, seed: number, sun: THREE.Color): [THREE.Color, THREE.Color] {
+  const h = (n: number) => ((seed * 9301 + n * 49297) % 233280) / 233280, C = (hh: number, ss: number, ll: number) => new THREE.Color().setHSL(((hh % 1) + 1) % 1, ss, ll);
+  switch (kind) {
+    case 0: return [C(0.55 + h(1) * 0.22, 0.75, 0.14), C(0.52 + h(2) * 0.3, 0.8, 0.55)];
+    case 1: return [sun.clone().multiplyScalar(0.8), new THREE.Color(0xffa060)];
+    case 2: return [C(0.6 + h(1) * 0.04, 0.8, 0.2), C(0.5 + h(2) * 0.05, 0.75, 0.5)];
+    case 3: return [C(0.05 + h(1) * 0.05, 0.7, 0.34), C(0.1 + h(2) * 0.04, 0.6, 0.62)];
+    case 4: return [C(0.57 + h(1) * 0.05, 0.55, 0.5), C(0.55, 0.3, 0.92)];
+    case 5: return [C(0.75 + h(1) * 0.1, 0.8, 0.1), C(0.45 + h(2) * 0.4, 0.95, 0.6)];
+    case 6: return [C(0.06 + h(1) * 0.03, 0.22, 0.2), C(0.08 + h(2) * 0.04, 0.3, 0.42)];
+    case 7: return [C(0.02 + h(1) * 0.04, 0.7, 0.24), C(0.1 + h(2) * 0.04, 0.7, 0.66)];
+    case 8: return [C(0.27 + h(1) * 0.05, 0.8, 0.15), C(0.17 + h(2) * 0.05, 0.9, 0.55)];
+    default: return [C(0.85 + h(1) * 0.1, 0.4, 0.4), C(0.5 + h(2) * 0.15, 0.5, 0.85)];
+  }
+}
+function planetMaterial(a: THREE.Color, b: THREE.Color, kind: number, planned: boolean) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uA: { value: a }, uB: { value: b }, uL: { value: new THREE.Vector3(0.6, 0.5, 0.6) }, uKind: { value: kind === 'gas' ? 0 : 1 }, uAlpha: { value: planned ? 0.9 : 1 } }, transparent: planned,
+    uniforms: { uTime: { value: 0 }, uA: { value: a }, uB: { value: b }, uL: { value: new THREE.Vector3(0.6, 0.5, 0.6) }, uKind: { value: kind }, uAlpha: { value: planned ? 0.92 : 1 } }, transparent: planned,
     vertexShader: 'varying vec3 vN; varying vec3 vP; void main(){ vN=normalize(normalMatrix*normal); vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `varying vec3 vN; varying vec3 vP; uniform float uTime; uniform vec3 uA; uniform vec3 uB; uniform vec3 uL; uniform float uKind; uniform float uAlpha; ${NOISE}
+      bool isK(float k){ return abs(uKind-k)<.5; }
       void main(){ vec3 n=normalize(vN); float ndl=dot(n,normalize(uL)); float day=smoothstep(-.12,.55,ndl);
-        vec3 p=vP*1.15; vec3 col; vec3 emis=vec3(0.);
-        if(uKind<.5){ float w=fbm(p*3.+uTime*.03); float lat=p.y*5.5+w*3.2+sin(p.x*2.+w*4.)*.6; float bands=.5+.5*sin(lat*2.6); float storm=smoothstep(.55,.8,fbm(p*5.5+w*2.2));
-          col=mix(uA,uB,bands); col=mix(col,uB*1.3+.1,storm*.6); col+=vec3(.06,.10,.2)*fbm(p*14.); }
-        else { float rock=fbm(p*4.+1.7); float crack=1.-abs(2.*fbm(p*6.5+w3(p))-1.); float lava=smoothstep(.86,.97,crack)*smoothstep(.35,.7,rock);
+        vec3 p=vP*1.15; vec3 col=vec3(0.); vec3 emis=vec3(0.); float spec=0.;
+        if(isK(0.)||isK(7.)){ float w=fbm(p*3.+uTime*.03); float lat=p.y*5.5+w*3.2+sin(p.x*2.+w*4.)*.6; float bands=.5+.5*sin(lat*2.6); float storm=smoothstep(.55,.8,fbm(p*5.5+w*2.2));
+          col=mix(uA,uB,bands); col=mix(col,uB*1.3+.1,storm*.6); col+=vec3(.06,.10,.2)*fbm(p*14.);
+          if(isK(7.)){ vec2 d=vec2(p.x-.35,p.y+.25); float spot=smoothstep(.34,.08,length(d*vec2(.8,1.6))); col=mix(col,vec3(.9,.25,.15)+uB*.2,spot*.85); col+=spot*.05*sin(atan(d.y,d.x)*5.+length(d)*30.-uTime); } }
+        else if(isK(1.)){ float rock=fbm(p*4.+1.7); float crack=1.-abs(2.*fbm(p*6.5+fbm(p*2.)*2.)-1.); float lava=smoothstep(.86,.97,crack)*smoothstep(.35,.7,rock);
           col=mix(vec3(.03,.02,.03), uA*.45, rock); emis=vec3(1.,.38,.08)*lava*1.6 + vec3(1.,.55,.15)*lava*lava;
           float city=step(.93,n3(p*46.))*(1.-day)*smoothstep(.45,.75,rock); emis+=vec3(1.,.72,.35)*city*1.3; }
+        else if(isK(2.)){ float land=fbm(p*2.6+3.1); float isLand=smoothstep(.52,.56,land); vec3 sea=mix(uA,uB,smoothstep(.2,.52,land)); vec3 ground=mix(vec3(.16,.36,.14),vec3(.55,.45,.25),smoothstep(.56,.75,land));
+          col=mix(sea,ground,isLand); float ice=smoothstep(.78,.92,abs(p.y)+fbm(p*4.)*.15); col=mix(col,vec3(.92,.96,1.),ice);
+          float cloud=smoothstep(.55,.8,fbm(p*3.4+vec3(uTime*.02,0.,0.)+2.)); col=mix(col,vec3(1.),cloud*.7); spec=(1.-isLand)*.4; }
+        else if(isK(3.)){ float dunes=.5+.5*sin(p.y*9.+fbm(p*3.)*6.); float rock=fbm(p*5.+.7); col=mix(uA,uB,dunes*.7+rock*.3); col=mix(col,uA*.4,smoothstep(.62,.8,fbm(p*7.+1.))*.6); col+=vec3(.05,.03,0.)*fbm(p*16.); }
+        else if(isK(4.)){ float cr=1.-abs(2.*fbm(p*5.+2.)-1.); float lines=smoothstep(.9,.98,cr); col=mix(uB,vec3(.95,.98,1.),fbm(p*3.)*.8); col=mix(col,uA,lines*.8); col=mix(col,vec3(1.),smoothstep(.7,.95,abs(p.y))*.7); spec=.5; }
+        else if(isK(5.)){ float cell=1.-abs(2.*n3(p*7.)-1.); float edge=smoothstep(.82,.97,cell); col=mix(uA*.6,uA+vec3(.04),fbm(p*4.)); emis=uB*edge*1.5+uB*edge*edge*.8*(.6+.4*sin(uTime*1.3+p.x*6.)); }
+        else if(isK(6.)){ float r=fbm(p*4.); col=mix(uA,uB,r); float c=n3(p*9.); float ring=smoothstep(.02,.0,abs(c-.55)-.012); col=mix(col,uA*.4,smoothstep(.55,.7,c)*.5); col+=ring*.12; col*=.7+.5*fbm(p*20.); }
+        else if(isK(8.)){ vec3 q=p*2.5+vec3(0.,uTime*.02,0.); float a2=fbm(q+fbm(q*2.)*2.); col=mix(uA,uB,smoothstep(.3,.75,a2)); col=mix(col,vec3(.9,.95,.3),smoothstep(.7,.9,fbm(q*3.+3.))*.5); emis=uB*.12*smoothstep(.55,.8,a2); }
+        else { float a2=fbm(p*2.+fbm(p*3.+uTime*.02)*1.5); col=mix(uA,uB,a2); col+=.17*vec3(.5+.5*sin(a2*14.),.5+.5*sin(a2*14.+2.1),.5+.5*sin(a2*14.+4.2)); spec=.35; }
         float rim=pow(1.-max(dot(n,vec3(0.,0.,1.)),0.),3.); vec3 rimC=mix(uB,vec3(.7,.9,1.),.5)*rim*(.25+.9*day);
-        vec3 c=col*(.10+day*1.05)+emis*(.45+.55*(1.-day))+rimC; gl_FragColor=vec4(c,uAlpha); }`.replace('w3(p)','fbm(p*2.)*2.'),
+        vec3 c=col*(.10+day*1.05)+emis*(.45+.55*(1.-day))+rimC+vec3(1.)*spec*pow(max(ndl,0.),12.)*.25; gl_FragColor=vec4(c,uAlpha); }`,
   });
 }
 
@@ -275,21 +317,21 @@ export function Universe(props: Props) {
     };
 
     // --- systems ---
-    type Sys = { id: string; group: THREE.Group; sun: THREE.Mesh; sunU: { uTime: { value: number } }; flare: THREE.Sprite; glow: THREE.Sprite; light: THREE.PointLight; energy: number; flow: number; boost: number; streamT: number; planets: { id: string; mesh: THREE.Object3D; body: THREE.Mesh; r: number; phase: number; speed: number; ring: THREE.LineLoop; comet: THREE.Sprite }[] };
+    type Sys = { id: string; group: THREE.Group; sun: THREE.Mesh; sunU: { uTime: { value: number } }; flare: THREE.Sprite; glow: THREE.Sprite; light: THREE.PointLight; energy: number; flow: number; boost: number; streamT: number; planets: { id: string; mesh: THREE.Object3D; body: THREE.Mesh; r: number; phase: number; speed: number; ring: THREE.LineLoop; comet: THREE.Sprite; sats: { mesh: THREE.Mesh; r: number; a: number; sp: number; tilt: number }[] }[] };
     const systems = new Map<string, Sys>(); let builtKey = '';
     const flareTex = flareTexture();
-    const links = new Map<string, THREE.Line>();
-    const disposeSystems = () => { for (const s of systems.values()) { scene.remove(s.group); s.group.traverse((o: any) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } systems.clear(); for (const l of links.values()) { scene.remove(l); l.geometry.dispose(); } links.clear(); };
+    const links = new Map<string, THREE.Line>(); const deps: { a: string; b: string; line: THREE.Line }[] = [];
+    const disposeSystems = () => { for (const s of systems.values()) { scene.remove(s.group); s.group.traverse((o: any) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } systems.clear(); for (const l of links.values()) { scene.remove(l); l.geometry.dispose(); } links.clear(); for (const d of deps) { scene.remove(d.line); d.line.geometry.dispose(); } deps.length = 0; };
     const buildSystems = (agents: Agent[]) => {
       disposeSystems();
       positions.current = { ...defaultPositions(agents), ...saved.current };
       const mgrs = agents.filter((a) => a.role === 'manager');
       mgrs.forEach((m, i) => {
-        const color = SYS_COLORS[i % SYS_COLORS.length], planned = m.status_kind === 'planned';
+        const color = SUN_BY_ID[m.id] ?? SYS_COLORS[i % SYS_COLORS.length], planned = m.status_kind === 'planned', sunR = (m.tier ?? 3) === 1 ? 3.0 : (m.tier ?? 3) === 2 ? 2.5 : 2.1;
         const group = new THREE.Group(); scene.add(group);
-        const sunMat = sunMaterial(color, planned); const sun = new THREE.Mesh(new THREE.SphereGeometry(2.4, 48, 32), sunMat);
+        const sunMat = sunMaterial(color, planned); const sun = new THREE.Mesh(new THREE.SphereGeometry(sunR, 48, 32), sunMat);
         group.add(sun);
-        const sunAtm = new THREE.Mesh(new THREE.SphereGeometry(2.4 * 1.35, 32, 24), atmosphereMaterial(color, planned ? 0.35 : 0.7)); group.add(sunAtm);
+        const sunAtm = new THREE.Mesh(new THREE.SphereGeometry(sunR * 1.35, 32, 24), atmosphereMaterial(color, planned ? 0.35 : 0.7)); group.add(sunAtm);
         const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: flareTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: planned ? 0.16 : 0.38 })); flare.scale.set(15, 15, 1); group.add(flare);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,255,255,0.9)', 'rgba(0,0,0,0)'), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: planned ? 0.22 : 0.5 }));
         glow.scale.set(9, 9, 1); group.add(glow);
@@ -298,25 +340,31 @@ export function Universe(props: Props) {
         const planets = emps.map((e, j) => {
           const r = 5.6 + j * 2.1, ep = e.status_kind === 'planned';
           const base = new THREE.Color(color), hsl = { h: 0, s: 0, l: 0 }; base.getHSL(hsl);
-          const kind: 'gas' | 'lava' = j % 2 === 0 ? 'gas' : 'lava';
-          const cA = new THREE.Color().setHSL(0.64 + j * 0.03, 0.85, 0.13), cB = new THREE.Color().setHSL(0.58 + j * 0.04, 0.9, 0.52);   // blue-violet storms against the system's ember/neon sun
+          const hs = hashStr(m.id), he = hashStr(e.id), kind = (hs + j * 3) % 10;   // 3 is coprime with 10, so the planets of one system are all different kinds
+          const [cA, cB] = palette(kind, he, base), size = (0.8 + (he % 100) / 100 * 0.7) * (kind === 0 || kind === 7 ? 1.18 : kind === 6 ? 0.86 : 1);
           const mesh = new THREE.Group(); group.add(mesh);
-          const body = new THREE.Mesh(new THREE.SphereGeometry(0.85, 48, 36), planetMaterial(kind === 'gas' ? cA : base.clone().multiplyScalar(0.8), kind === 'gas' ? cB : new THREE.Color(0xffa060), kind, ep)); body.rotation.z = 0.35; mesh.add(body);
-          if (j % 2 === 0) { const ringM = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.35, 96, 1), ringMaterial(cB.clone())); ringM.rotation.set(1.2, 0.15, 0.45); mesh.add(ringM); }
-          const atm = new THREE.Mesh(new THREE.SphereGeometry(0.85 * 1.16, 32, 24), atmosphereMaterial(kind === 'gas' ? 0x3a7bff : 0xff7a2a, ep ? 0.28 : 0.5)); mesh.add(atm);
+          const body = new THREE.Mesh(new THREE.SphereGeometry(size, 48, 36), planetMaterial(cA, cB, kind, ep)); body.rotation.z = 0.1 + ((he >> 3) % 50) / 80; mesh.add(body);
+          if ((kind === 0 || kind === 7 || kind === 4) && he % 5 < 3) { const ringM = new THREE.Mesh(new THREE.RingGeometry(size * 1.5, size * 2.6, 96, 1), ringMaterial(cB.clone())); ringM.rotation.set(0.9 + (he % 7) / 12, 0.15, ((he >> 2) % 9) / 6); mesh.add(ringM); }
+          const atm = new THREE.Mesh(new THREE.SphereGeometry(size * 1.16, 32, 24), atmosphereMaterial(KIND_ATMOS[kind], (ep ? 0.28 : 0.5) * KIND_ATMOS_K[kind])); mesh.add(atm);
+          const nMem = (() => { try { return (JSON.parse(e.members ?? '[]') as unknown[]).length; } catch { return 0; } })(), nSat = nMem === 0 ? (he % 4 === 0 ? 1 : 0) : nMem < 5 ? 1 : nMem < 10 ? 2 : 3;   // the more agents in a part, the more small moons around it
+          const sats = Array.from({ length: nSat }, (_, k) => { const sm = new THREE.Mesh(new THREE.SphereGeometry(0.13 + ((he >> (k + 2)) % 4) * 0.035, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.08 + k * 0.1, 0.12, 0.62 - k * 0.1), transparent: ep, opacity: ep ? 0.8 : 1 })); mesh.add(sm); return { mesh: sm, r: size * (1.9 + k * 0.55), a: (he + k * 2.1) % 6.28, sp: 1.6 - k * 0.35, tilt: 0.3 + k * 0.5 }; });
           const comet = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,255,255,1)', 'rgba(0,0,0,0)'), color: 0xcfeaff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: ep ? 0.4 : 0.9 })); comet.scale.set(0.9, 0.9, 1); group.add(comet);
           const pts = Array.from({ length: 97 }, (_, k) => new THREE.Vector3(Math.cos((k / 96) * 6.2832) * r, Math.sin((k / 96) * 6.2832) * r, 0));
           const og = new THREE.BufferGeometry().setFromPoints(pts);
           const rg = new THREE.LineLoop(og, ep ? new THREE.LineDashedMaterial({ color, dashSize: 0.5, gapSize: 0.5, transparent: true, opacity: 0.35 }) : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.35 }));
           if (ep) rg.computeLineDistances();
           group.add(rg);
-          return { id: e.id, mesh, body, r, phase: j * 1.7 + i, speed: 0.35 / Math.sqrt(r / 5), ring: rg, comet };
+          return { id: e.id, mesh, body, r, phase: j * 1.7 + i, speed: (0.3 + (he % 40) / 200) / Math.sqrt(r / 5), ring: rg, comet, sats };
         });
         systems.set(m.id, { id: m.id, group, sun, sunU: sunMat.uniforms as any, flare, glow, light, energy: 0, flow: 0, boost: 0, streamT: 0, planets });
         const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]); const ln = new THREE.Line(lg, new THREE.LineDashedMaterial({ color, dashSize: 1.3, gapSize: 1.0, transparent: true, opacity: planned ? 0.25 : 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); scene.add(ln); links.set(m.id, ln);
       });
     };
 
+    const buildDeps = (agents: Agent[]) => {   // "Relay needs Sun Sport Marine": a faint line between the two, so the connections between businesses can be seen
+      for (const m of agents.filter((x) => x.role === 'manager')) { let want: string[] = []; try { want = JSON.parse(m.depends_on ?? '[]'); } catch { want = []; }
+        for (const d of want) if (systems.has(d) && systems.has(m.id)) { const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]); const line = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xffd9a0, dashSize: 0.8, gapSize: 1.2, transparent: true, opacity: 0.32, depthWrite: false })); scene.add(line); deps.push({ a: m.id, b: d, line }); } }
+    };
     // --- energy packets: REAL events only (server 'pulse' events) + a steady stream while a task is genuinely running ---
     type Packet = { sys: string; dir: 1 | -1; t0: number; dur: number; big: boolean; color: THREE.Color; phase: number; sprites: THREE.Sprite[]; arrived?: boolean };
     const packets: Packet[] = [], impacts: { pos: THREE.Vector3; t0: number; color: THREE.Color; sprite: THREE.Sprite }[] = [], queue: any[] = [];
@@ -356,7 +404,7 @@ export function Universe(props: Props) {
       if (reduced && performance.now() - lastRender < 100) return;
       lastRender = performance.now();
       const key = p.agents.map((a) => a.id + a.status_kind).join('|');
-      if (key !== builtKey && p.agents.length) { builtKey = key; buildSystems(p.agents); }
+      if (key !== builtKey && p.agents.length) { builtKey = key; buildSystems(p.agents); buildDeps(p.agents); }
       const qn = p.quality === 'low' ? 1200 : p.quality === 'medium' ? 3500 : 8000;
       if (particleQ !== p.quality) { particleQ = p.quality; buildParticles(qn); renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.quality === 'low' ? 1 : p.quality === 'medium' ? 1.5 : 2)); starU.uScale.value = renderer.getPixelRatio(); resize(); buildComposer(p.quality); buildNebulaRT(p.quality); }
       pu.uScale.value = renderer.domElement.height / 2.2;
@@ -394,7 +442,7 @@ export function Universe(props: Props) {
       // route → camera goal
       const rt = p.route; let focusPlanet: THREE.Object3D | null = null;
       if (rt.level === 'core') { camGoal.set(0, 0, 0.6); lookGoal.set(0, 6, -30); }   // inside the black hole
-      else if (rt.level === 'universe') { camGoal.set(0, -34, 92); lookGoal.set(0, 0, 0); }
+      else if (rt.level === 'universe') { camGoal.set(0, -36, 104); lookGoal.set(0, 0, 0); }
       else if (rt.systemId && systems.has(rt.systemId)) {
         const c = sysWorld(rt.systemId);
         if (rt.level === 'dept' && rt.deptId) {
@@ -451,6 +499,7 @@ export function Universe(props: Props) {
           pl.mesh.position.set(Math.cos(pl.phase) * pl.r, Math.sin(pl.phase) * pl.r, 0);
           pl.body.rotation.y += dt * 0.35 * speed; (pl.body.material as THREE.ShaderMaterial).uniforms.uTime.value = tAcc;
           { const ld = new THREE.Vector3(-pl.mesh.position.x, -pl.mesh.position.y, 0).normalize().transformDirection(camera.matrixWorldInverse); (pl.body.material as THREE.ShaderMaterial).uniforms.uL.value.copy(ld); }   // sun direction in view space
+          pl.sats.forEach((st) => { st.a += dt * st.sp * slow * speed; st.mesh.position.set(Math.cos(st.a) * st.r, Math.sin(st.a) * st.r * Math.cos(st.tilt), Math.sin(st.a) * st.r * Math.sin(st.tilt)); });
           const ca = pl.phase * 2.6 + 1; pl.comet.position.set(Math.cos(ca) * pl.r, Math.sin(ca) * pl.r, 0);
         });
         const dim = focusedSys && focusedSys !== sid ? 0.25 : 1;
@@ -464,6 +513,8 @@ export function Universe(props: Props) {
         if (working) { const wall = performance.now(); if (wall - s.streamT > 850) { s.streamT = wall; spawn(sid, 1, 'stream', false, p.quality === 'low' ? 3 : 6); } }   // wall-clock cadence: same rhythm at any frame rate
         s.boost *= Math.exp(-dt * 3.2); s.flare.scale.setScalar(15 * (1 + s.boost * 0.55)); (s.flare.material as THREE.SpriteMaterial).opacity = (p.agents.find((x) => x.id === sid)?.status_kind === 'planned' ? 0.16 : 0.38) + s.boost * 0.35;
       }
+
+      for (const d of deps) { const A = systems.get(d.a), B = systems.get(d.b); d.line.visible = showSystems && !!A && !!B && (!focusedSys || focusedSys === d.a || focusedSys === d.b); if (!d.line.visible) continue; const pa = d.line.geometry.attributes.position as THREE.BufferAttribute; pa.setXYZ(0, A!.group.position.x, A!.group.position.y, 0); pa.setXYZ(1, B!.group.position.x, B!.group.position.y, 0); pa.needsUpdate = true; d.line.computeLineDistances(); }
 
       // drain real events → packets (reduced motion: no packets, the link just lights)
       while (queue.length) {
